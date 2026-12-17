@@ -66,7 +66,7 @@ def audit(bin_dir, previous, candidate):
         imports[name] = {s for s, _ in undefined if FF_VERSION.search(s)}
         providers[name] = {s.replace("@@", "@") for s, _ in exports}
         marker_exceptions = LITERAL_ORIGIN.get(name, {})
-        strings = set(run("strings", "-a", new).splitlines()) if marker_exceptions else set()
+        strings = set(run("strings", "-a", new).splitlines())
         # Exact documented literals only; no exception is made for ELF symbols.
         matches = {s for s in strings - marker_exceptions.keys() if SMB_MARKER.search(s)}
         matches |= {s for s in needed | {s for s, _ in exports | undefined} if SMB_MARKER.search(s)}
@@ -108,6 +108,11 @@ def main():
         if name.startswith("phase28/"):
             path = HERE.parents[1] / name
         require(sha(path) == digest, f"构建时的生产者配方与当前提交不匹配：{name}")
+    # These copies are already inventoried in the SDK manifest. Bind them to
+    # the checkout too, so a build with older inputs cannot claim this commit.
+    for name in ("recover.patch", "inputs.lock.json"):
+        require(sha(sdk / "evidence" / name) == sha(HERE / name),
+                f"构建时的恢复补丁或输入锁与当前提交不匹配：{name}")
     require(sdk_meta["source"]["noSmbABISHA256"] == sha(HERE / "no-smb-abi.c"),
             "构建时的 SMB ABI 兼容入口与当前提交不匹配")
     old_sdk = json.loads((baseline / "provenance/ffmpeg-recovery-sdk.json").read_text())

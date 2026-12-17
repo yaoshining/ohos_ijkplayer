@@ -1,6 +1,7 @@
 /* Target-side smoke: run with the candidate core in the loader search path. */
 #include <dlfcn.h>
 #include <errno.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -9,6 +10,18 @@
 #include <libavformat/avformat.h>
 #include <libavformat/ohcodec_smb_runtime.h>
 #include <libavutil/error.h>
+#include <libavutil/log.h>
+
+static int peer_certificate_rejected;
+
+static void capture_tls_verification(void *context, int level, const char *format, va_list args)
+{
+    /* This exact diagnostic comes from the pinned GnuTLS peer-status check.
+     * A transport error or a missing/invalid media file cannot set the flag. */
+    if (level == AV_LOG_ERROR && !strcmp(format, "Peer certificate failed verification\n"))
+        peer_certificate_rejected = 1;
+    av_log_default_callback(context, level, format, args);
+}
 
 static int protocol(const char *expected)
 {
@@ -67,19 +80,26 @@ int main(int argc, char **argv)
         return 4;
     avformat_network_init();
     const int negative = !strcmp(argv[2], "untrusted");
+    if (negative && strncmp(argv[1], "https://", sizeof("https://") - 1))
+        return 5;
     AVDictionary *opts = NULL;
     av_dict_set(&opts, "rw_timeout", "5000000", 0);
     av_dict_set(&opts, "tls_verify", "1", 0);
     if (strcmp(argv[3], "-"))
         av_dict_set(&opts, "ca_file", argv[3], 0);
+    if (negative) {
+        AVIOContext *io = NULL;
+        av_log_set_callback(capture_tls_verification);
+        int ret = avio_open2(&io, argv[1], AVIO_FLAG_READ, NULL, &opts);
+        av_log_set_callback(av_log_default_callback);
+        avio_closep(&io);
+        av_dict_free(&opts);
+        printf("untrusted TLS result=%d peer_certificate_rejected=%d\n", ret, peer_certificate_rejected);
+        return ret < 0 && peer_certificate_rejected ? 0 : 5;
+    }
     AVFormatContext *input = NULL;
     int ret = avformat_open_input(&input, argv[1], NULL, &opts);
     av_dict_free(&opts);
-    if (negative) {
-        avformat_close_input(&input);
-        printf("untrusted TLS result=%d (%s)\n", ret, ret < 0 ? av_err2str(ret) : "unexpected success");
-        return ret < 0 ? 0 : 5;
-    }
     if (ret < 0 || (ret = avformat_find_stream_info(input, NULL)) < 0) {
         fprintf(stderr, "open/stream info: %s\n", av_err2str(ret));
         avformat_close_input(&input);
