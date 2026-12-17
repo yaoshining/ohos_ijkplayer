@@ -66,6 +66,8 @@ B 的 4 个帧 PTS 均为 0、1024、2048、3072。B 正常 Stop 和 Destroy 都
 
 ## 正常构建入口
 
+下文是历史含 SMB 的默认配置。用于已接管 SMB 的 VidAll_Player 的新 ARM64 配置见 [无 Samba 核心交接](NO-SMB.md)；不影响历史产物与 x86_64 SDK。
+
 本目录 build.py 是恢复版生产者入口。输入为固定的 9921 个 Phase30 A 源文件、固定静态 SMB/TLS sysroot 和 OpenHarmony native SDK。它在新的输出目录自动应用修复，核对补丁后 ohdec.c 摘要，构建六个共享库及头文件/pkgconfig，附带输入清单与许可。生成的正常库关闭 TRACE、TEST、DIAGNOSTIC 和 EXPERIMENT 宏。
 
 ```sh
