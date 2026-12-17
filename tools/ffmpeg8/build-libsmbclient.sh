@@ -7,6 +7,7 @@
 #
 # 传递依赖闭包（全部静态）：
 #   zlib → popt → gmp → nettle → libtasn1 → gnutls → samba/libsmbclient
+# --tls-only 在空目录中只构建静态 TLS 依赖，不获取 Samba 或 popt。
 #
 # 关键技术点：
 #   - OHOS sysroot 基于 musl，必须向 configure 风格构建传递 __MUSL__=1。
@@ -20,6 +21,9 @@
 #   - 交叉回答 (cross-answers) 覆盖所有运行期探测；以 rsplit 解析含冒号的回答。
 set -euo pipefail
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+TLS_ONLY=0
+if [ "${1:-}" = --tls-only ]; then TLS_ONLY=1; shift; fi
+[ "$#" = 0 ] || { echo 'usage: build-libsmbclient.sh [--tls-only]' >&2; exit 2; }
 
 NATIVE_BUILD_PATH="$PATH"
 export LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1755820644 PYTHONHASHSEED=1
@@ -57,10 +61,14 @@ SAMBA_HOST_DIR="$WORK_DIR/samba-host"
 [ -x "$TOOLCHAIN/clang" ] || die "missing LLVM clang: $TOOLCHAIN/clang"
 command -v pkg-config >/dev/null || die "缺少 pkg-config"
 command -v python3 >/dev/null || die "缺少 python3"
-command -v yacc >/dev/null 2>&1 || command -v bison >/dev/null 2>&1 || die "缺少 yacc/bison（brew install bison）"
-command -v flex >/dev/null || die "缺少 flex（brew install flex）"
-command -v autopoint >/dev/null 2>&1 || log "警告: autopoint 不可用, popt 构建将使用 release 预生成文件"
-command -v glibtoolize >/dev/null 2>&1 || command -v libtoolize >/dev/null || die "缺少 libtool（brew install libtool）"
+if [ "$TLS_ONLY" = 1 ]; then
+  [ ! -e "$WORK_DIR" ] && [ ! -e "$PREFIX" ] || die "TLS-only 需要新的 WORK_DIR 和 PREFIX"
+else
+  command -v yacc >/dev/null 2>&1 || command -v bison >/dev/null 2>&1 || die "缺少 yacc/bison（brew install bison）"
+  command -v flex >/dev/null || die "缺少 flex（brew install flex）"
+  command -v autopoint >/dev/null 2>&1 || log "警告: autopoint 不可用, popt 构建将使用 release 预生成文件"
+  command -v glibtoolize >/dev/null 2>&1 || command -v libtoolize >/dev/null || die "缺少 libtool（brew install libtool）"
+fi
 
 mkdir -p "$PREFIX/lib/pkgconfig" "$PREFIX/include" "$WORK_DIR" "$WRAPPER_DIR"
 
@@ -235,7 +243,7 @@ build_gnutls() {
 
 build_dependencies() {
   build_zlib
-  build_popt
+  if [ "$TLS_ONLY" = 0 ]; then build_popt; fi
   build_gmp
   # GMP 的导出构建元数据必须在 Nettle 读取 gmp.h 前稳定，否则 DWARF5 的 MD5 仍随目录变化。
   python3 "$SCRIPT_DIR/dependency-paths.py" --prefix "$PREFIX" --work "$WORK_DIR"
@@ -580,6 +588,13 @@ EOF
 
 # ---------------- 主流程 ----------------
 main() {
+  if [ "$TLS_ONLY" = 1 ]; then
+    setup_cross_env
+    build_dependencies
+    python3 "$SCRIPT_DIR/dependency-paths.py" --prefix "$PREFIX" --work "$WORK_DIR"
+    log "静态 TLS sysroot 就绪：$PREFIX"
+    return
+  fi
   if [ "${FFMPEG8_SMB_RUNTIME:-0}" = 1 ]; then
     python3 -B "$SCRIPT_DIR/x86-build-record.py" begin --repo "$SCRIPT_DIR/../.." --ndk "$OHOS_NDK" \
       --record "$WORK_DIR/x86-runtime-inputs.json"
