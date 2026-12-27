@@ -19,9 +19,13 @@ def verify(sdk, manifest_sha256, ndk):
           "wrong FFmpeg source or ABI")
     check(meta["formalArtifactAllowed"] is False and meta["targetRuntimeVerified"] is False
           and meta["diagnosticInjection"] is False, "candidate status changed unexpectedly")
+    check(not any(p.is_symlink() for p in sdk.rglob("*")), "candidate SDK contains a symlink")
     actual = [row for row in inventory(sdk) if row["path"] != "manifest.json"]
     check(meta["files"] == actual, "candidate files differ from immutable manifest")
     libraries = [row for row in actual if row["path"] in {f"lib/{name}" for name in LIBRARIES}]
+    physical = {p.name for p in (sdk / "lib").iterdir()
+                if any(p.name.startswith(f"{library}.so") for library in LOCK["abi"])}
+    check(physical == LIBRARIES, "foreign FFmpeg ABI or development alias in candidate")
     check(meta["libraries"] == libraries and len(libraries) == len(LIBRARIES),
           "candidate six-library binding is incomplete")
     if ndk is not None:

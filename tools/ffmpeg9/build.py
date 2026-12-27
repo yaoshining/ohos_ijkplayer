@@ -80,6 +80,48 @@ def clean_env():
     return env
 
 
+def canonicalize_runtime(sdk):
+    """Publish only the six regular SONAME files, not development symlink aliases."""
+    lib = (sdk / "lib").resolve()
+    for library, version in LOCK["abi"].items():
+        major_name = f"{library}.so.{version[0]}"
+        major = lib / major_name
+        actual = major.resolve(strict=True)
+        full_name = f"{library}.so." + ".".join(map(str, version))
+        check(actual.parent == lib and actual.is_file() and actual.name in (major_name, full_name),
+              f"unexpected library path: {major_name}: {actual}")
+        aliases = list(lib.glob(f"{library}.so*"))
+        check(aliases and all(p.resolve(strict=True) == actual for p in aliases),
+              f"nonmatching runtime aliases: {library}")
+        original_sha = sha(actual)
+        for alias in aliases:
+            if alias.is_symlink():
+                alias.unlink()
+        if actual != major:
+            actual.rename(major)
+        check(not major.is_symlink() and sha(major) == original_sha, f"runtime bytes changed: {major_name}")
+        check(list(lib.glob(f"{library}.so*")) == [major], f"unexpected extra alias: {library}")
+    return lib
+
+
+def relocate_pkgconfig(sdk):
+    # Shared-only linker contract; consumers may create their unversioned
+    # build-time aliases in an independent staging prefix after SDK verification.
+    names = {library.removeprefix("lib"): f"{library}.so.{version[0]}"
+             for library, version in LOCK["abi"].items()}
+    linker = re.compile(r"(?<!\S)-l(" + "|".join(names) + r")(?!\S)")
+    for pc in (sdk / "lib/pkgconfig").glob("*.pc"):
+        content = pc.read_text()
+        check(content.count("prefix=/opt/ohos-ffmpeg9") == 1, f"unexpected pkgconfig prefix {pc}")
+        content = content.replace("prefix=/opt/ohos-ffmpeg9", "prefix=${pcfiledir}/../..", 1)
+        content = linker.sub(lambda m: f"-l:{names[m.group(1)]}", content)
+        pc.write_text(content)
+        key = pc.stem
+        if key in LOCK["abi"]:
+            major = LOCK["abi"][key][0]
+            check(f"-l:{key}.so.{major}" in content, f"pkg-config lacks exact SONAME: {pc}")
+
+
 def audit_elf(ndk, sdk):
     rows, provides, requires = [], {}, {}
     for name in sorted(LIBRARIES):
@@ -195,12 +237,8 @@ def build(args):
     check("MP_OHCODEC_" not in cfg, "diagnostic build macros forbidden in normal candidate")
     sdk = out / "sdk"
     (out / "install/opt/ohos-ffmpeg9").rename(sdk)
-    # Keep shared-library pkg-config relocatable. This SDK does not support
-    # linking the private static FFmpeg/TLS archives from consumers.
-    for pc in (sdk / "lib/pkgconfig").glob("*.pc"):
-        content = pc.read_text()
-        check(content.count("prefix=/opt/ohos-ffmpeg9") == 1, f"unexpected pkgconfig prefix {pc}")
-        pc.write_text(content.replace("prefix=/opt/ohos-ffmpeg9", "prefix=${pcfiledir}/../..", 1))
+    canonicalize_runtime(sdk)
+    relocate_pkgconfig(sdk)
     for header in ("libavcodec/ohcodec_buffer.h", "libavformat/ohcodec_smb_runtime.h"):
         check((sdk / "include" / header).is_file(), f"missing public ABI header {header}")
 
@@ -214,7 +252,8 @@ def build(args):
                  "libavformat/protocol_list.c"):
         shutil.copyfile(work / name, evidence / Path(name).name)
     save(evidence / "toolchain.json", {"compilerSHA256": sha(compiler),
-         "compilerVersion": capture([str(compiler), "--version"])})
+         "compilerVersion": capture([str(compiler), "--version"]),
+         "ndkFiles": inventory(ndk)})
     save(evidence / "ELF-REPORT.json", audit_elf(ndk, sdk))
     licenses = sdk / "licenses"
     licenses.mkdir(exist_ok=False)
@@ -227,6 +266,7 @@ def build(args):
         file = LEGACY / "licenses" / row["path"]
         check_sha(file, row["sha256"])
         shutil.copyfile(file, licenses / "static-dependencies" / file.name)
+    check(not any(p.is_symlink() for p in sdk.rglob('*')), 'candidate SDK must contain only regular files')
     files = inventory(sdk)
     libraries = [row for row in files if row["path"] in {f"lib/{name}" for name in LIBRARIES}]
     check(len(libraries) == len(LIBRARIES), "incomplete runtime library set")

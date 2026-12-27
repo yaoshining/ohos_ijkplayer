@@ -1,0 +1,56 @@
+"""Packaging contract fixtures only; native ELF audit is a separate CI gate."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from build import canonicalize_runtime, relocate_pkgconfig, LOCK, LIBRARIES
+
+
+class CandidatePackaging(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.lib = self.root / "lib"
+        (self.lib / "pkgconfig").mkdir(parents=True)
+        for library, version in LOCK["abi"].items():
+            major = f"{library}.so.{version[0]}"
+            full = f"{library}.so." + ".".join(map(str, version))
+            (self.lib / full).write_bytes(full.encode())
+            (self.lib / major).symlink_to(full)
+            (self.lib / (library + ".so")).symlink_to(major)
+            (self.lib / "pkgconfig" / (library + ".pc")).write_text(
+                f"prefix=/opt/ohos-ffmpeg9\nLibs: -L${{libdir}} -l{library[3:]}\n"
+            )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_regular_soname_only(self):
+        canonicalize_runtime(self.root)
+        actual = {p.name for p in self.lib.glob("*.so*")}
+        self.assertEqual(actual, LIBRARIES)
+        for library, version in LOCK["abi"].items():
+            file = self.lib / f"{library}.so.{version[0]}"
+            self.assertFalse(file.is_symlink())
+            self.assertEqual(file.read_bytes(), (f"{library}.so." + ".".join(map(str, version))).encode())
+        relocate_pkgconfig(self.root)
+        for library, version in LOCK["abi"].items():
+            pc = (self.lib / "pkgconfig" / (library + ".pc")).read_text()
+            self.assertIn("prefix=${pcfiledir}/../..", pc)
+            self.assertIn(f"-l:{library}.so.{version[0]}", pc)
+
+    def test_foreign_version_is_rejected(self):
+        (self.lib / "libavcodec.so.62").write_bytes(b"legacy")
+        with self.assertRaises(ValueError):
+            canonicalize_runtime(self.root)
+
+    def test_different_alias_bytes_are_rejected(self):
+        fake = self.lib / "libavcodec.so"
+        fake.unlink()
+        fake.write_bytes(b"not canonical")
+        with self.assertRaises(ValueError):
+            canonicalize_runtime(self.root)
+
+
+if __name__ == "__main__":
+    unittest.main()

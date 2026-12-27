@@ -21,12 +21,12 @@ python3 -B tools/ffmpeg9/build.py --ffmpeg-git /tmp/ffmpeg9-git --ndk /path/to/n
 python3 -B tools/ffmpeg9/verify-sdk.py --sdk /tmp/ffmpeg9-sdk/sdk --manifest-sha256 PINNED_SHA256 --ndk /path/to/native
 ```
 
-实际输出六个新的 SONAME，匹配 9.1 公共 API 头文件、pkg-config、GPLv3/依赖许可、源码和构建配置、ELF 版本化导出/导入审计及逐文件 SHA256。不得只升级头文件、链接旧 ABI 或重新命名旧 `.so`。
+实际输出六个新的 regular SONAME 文件（不含旧 ABI 和构建期链接别名），匹配 9.1 公共 API 头文件、直接链接精确 SONAME 的 pkg-config、GPLv3/依赖许可、源码和构建配置、ELF 版本化导出/导入审计及逐文件 SHA256。不得只升级头文件、链接旧 ABI 或重新命名旧 `.so`。
 
 ## 边界
 
 - 旧 Phase30 真实设备验收仍仅证明 FFmpeg 8；保留恢复架构不等于新版生命周期已验收。
-- 新版 host 运行四种真实 `dovi_split` 模式只证明 BL/EL/RPU NAL 分离。目标 ARM64 SDK 编译、实际设备硬解、MPV FEL 渲染分别验证。
+- 新版 host 在 Annex-B 与 hvcC 两种封装各运行四种真实 `dovi_split` 模式只证明 BL/EL/RPU NAL 分离。目标 ARM64 SDK 编译、实际设备硬解、MPV FEL 渲染分别验证。
 - 生成的 SDK 是六库开发候选：`formalArtifactAllowed=false`、`targetRuntimeVerified=false`。后续按同一 FFmpeg 9.1 ABI 重建 MPV + libc++，形成新八库 handoff；不得复用旧 MPV。候选未通过完整联合门禁前不得直接集成稳定版。
 
 [规格、计划和任务](../../specs/001-ffmpeg-ohcodec-producer/ffmpeg9-dolby-vision/spec.md)

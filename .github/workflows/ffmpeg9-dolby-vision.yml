@@ -30,7 +30,8 @@ jobs:
           python3 -B -m py_compile tools/ffmpeg9/port.py tools/ffmpeg9/build.py tools/ffmpeg9/prepare-ndk.py
           python3 -B tools/ffmpeg9/port.py --ffmpeg-git "$RUNNER_TEMP/ffmpeg9-git" --output "$RUNNER_TEMP/ffmpeg9-src"
           git diff --exit-code
-      - name: 真实 FFmpeg dovi_split BL/EL/RPU 四模式执行
+          python3 -B -m unittest discover -s tools/ffmpeg9 -p 'test_*.py' -v
+      - name: 真实 FFmpeg dovi_split Annex-B/hvcC 四模式执行
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/ffmpeg9-host"
