@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from combined import EIGHT, PLAN, runtime_elf, audit_mpv_pc
+from combined import EIGHT, PLAN, ARCHIVES, runtime_elf, audit_mpv_pc
 from build import audit_elf, audit_pkgconfig, check, inventory
 from port import check_sha, LOCK
 
@@ -32,6 +32,14 @@ def verify(root, pinned, producer, ndk):
     check(physical == EIGHT, "unexpected other runtime library")
     audit_pkgconfig(root)
     audit_mpv_pc(root)
+    link = json.loads((root / "evidence/static-link-binding.json").read_text())
+    staged = {Path(x["path"]).name: x["stagedSHA256"] for x in json.loads((root / "evidence/dependency-staging.json").read_text()) if x["path"].startswith("lib/") and x["path"].endswith(".a")}
+    check(set(staged) == ARCHIVES and {x['name'] for x in link['archives']} == ARCHIVES | {'libplacebo.a'}, "static closure differs")
+    check(link['unresolvedStrongObjectSymbolsAllowed'] is False and '-Wl,--no-undefined' in link['linkCommand'], "weak link policy")
+    for row in link['archives']:
+        check(row['confirmedMembers'] > 0 and row['confirmedMembers'] == len(set(row['traceMembers']) & set(row['mapMembers'])), "static member evidence differs")
+        if row['name'] in staged:
+            check(row['sha256'] == staged[row['name']], "static archive provenance differs")
     check(runtime_elf(ndk, root) == json.loads((root / "evidence/COMBINED-ELF-REPORT.json").read_text()),
           "combined ELF evidence differs")
     check(audit_elf(ndk, root) == json.loads((root / "evidence/ELF-REPORT.json").read_text()),

@@ -98,6 +98,10 @@ jobs:
             out/phase18-ci/runs/*/logs/*.log
             out/phase18-ci/platform-binding.json
             ${{ runner.temp }}/dv-combined/*.log
+            ${{ runner.temp }}/dv-combined/mpv-link.map
+            ${{ runner.temp }}/dv-combined/static-link-binding.json
+            ${{ runner.temp }}/dv-combined/mpv-install/**/mpv.pc
+            ${{ runner.temp }}/dv-combined/combined/manifest.json
             ${{ runner.temp }}/dv-combined/ffmpeg/*.log
             ${{ runner.temp }}/dv-combined/ffmpeg/build/ffbuild/config.log
             ${{ runner.temp }}/dv-combined/*-build/meson-logs/meson-log.txt

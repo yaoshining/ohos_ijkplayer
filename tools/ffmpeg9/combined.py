@@ -146,6 +146,54 @@ def pkg_environment(paths, out):
     return env
 
 
+def audit_static_link(mpbuild, deps, lp, build_log, map_file):
+    """Bind actual linker argv and selected members, not staged archive names.
+
+    pkg-config's relocatable prefix intentionally emits paths containing
+    pkgconfig/../../lib. Compare the resolved paths to the staged files, while
+    retaining the verbatim linker trace and map as independent selection proof.
+    """
+    expected = {name: (lp if name == "libplacebo.a" else deps) / "lib" / name
+                for name in ARCHIVES | {"libplacebo.a"}}
+    expected = {name: path.resolve(strict=True) for name, path in expected.items()}
+    def resolved(raw):
+        path = Path(raw)
+        return (path if path.is_absolute() else mpbuild / path).resolve()
+    lines = build_log.read_text(errors="replace").splitlines()
+    commands = [line for line in lines if "-shared" in line and "-o libmpv.so" in line]
+    check(len(commands) == 1, "actual verbose linker argv missing/ambiguous")
+    argv = shlex.split(commands[0])
+    check("-Wl,--no-undefined" in argv, "MPV must reject unresolved strong object symbols")
+    linked = {name: set() for name in expected}
+    for raw in argv:
+        if raw.endswith(".a") and Path(raw).name in linked:
+            linked[Path(raw).name].add(resolved(raw))
+    member_pattern = re.compile(r"([^\s()]+\.a)\(([^()\r\n]+)\)")
+    def selected(text, origin):
+        members = {name: set() for name in expected}
+        for raw, member in member_pattern.findall(text):
+            name = Path(raw).name
+            if name in expected:
+                check(resolved(raw) == expected[name], f"{origin} archive differs: {raw}")
+                members[name].add(member)
+        return members
+    trace_lines = [line for line in lines if line != commands[0] and member_pattern.search(line)]
+    traced = selected("\n".join(trace_lines), "trace")
+    mapped = selected(map_file.read_text(errors="replace"), "map")
+    result = []
+    for name in sorted(expected):
+        check(linked[name] == {expected[name]}, f"actual linker input differs: {name}: {linked[name]}")
+        common = traced[name] & mapped[name]
+        check(common, f"no confirmed selected member for {name}: trace={len(traced[name])}, map={len(mapped[name])}")
+        result.append({"name": name, "path": str(expected[name]), "sha256": sha(expected[name]),
+                       "traceMembers": sorted(traced[name]), "mapMembers": sorted(mapped[name]),
+                       "confirmedMembers": len(common)})
+    print("actual static link member binding:", {row["name"]: row["confirmedMembers"] for row in result})
+    return {"linkCommand": commands[0], "linkTrace": trace_lines, "archives": result,
+            "source": "verbose ninja argv + actual ld.lld map/trace",
+            "unresolvedStrongObjectSymbolsAllowed": False}
+
+
 def build_mpv(out, phase, src, sdk, jobs):
     ndk = phase / "sdk"
     meson = shutil.which("meson")
@@ -162,7 +210,7 @@ def build_mpv(out, phase, src, sdk, jobs):
     link = [f"--target={target}", "-fuse-ld=lld", "-lc++_shared"]
     plcross, mpvcross = out / "lp.ini", out / "mpv.ini"
     meson_cross(plcross, ndk, pkg, common, link)
-    meson_cross(mpvcross, ndk, pkg, common, link + ["-Wl,-Map," + str(out / "mpv-link.map"), "-Wl,--trace"])
+    meson_cross(mpvcross, ndk, pkg, common, link + ["-Wl,-Map," + str(out / "mpv-link.map"), "-Wl,--trace", "-Wl,--no-undefined"])
     plenv = pkg_environment([deps_pc], out)
     version = subprocess.check_output([pkg, "--modversion", "dovi"], text=True, env=plenv).strip()
     check(version == PLAN["phase18"]["libdovi"]["version"], f"unexpected libdovi version {version}")
@@ -209,11 +257,8 @@ def build_mpv(out, phase, src, sdk, jobs):
         check(f"#define HAVE_{key} 1" in cfg, f"missing MPV capability {key}")
     check(not re.search(r"^#define MP_OHCODEC_(?:DIAGNOSTIC|LIFECYCLE_EXPERIMENT|HANDOFF_TEST|TRACE|TEST_RETURN_REPLACEMENT)\s+1", cfg, re.M),
           "diagnostic injection enabled")
-    map_text = (out / "mpv-link.map").read_text(errors="replace")
-    for name in ARCHIVES | {"libplacebo.a"}:
-        path = plprefix / "lib" / name if name == "libplacebo.a" else deps / "lib" / name
-        check(str(path) in map_text or str(path.relative_to(out)) in map_text,
-              f"static archive not observed in actual link map: {name}")
+    link_binding = audit_static_link(mpbuild, deps, plprefix, out / "mpv-1.log", out / "mpv-link.map")
+    save(out / "static-link-binding.json", link_binding)
     installed = out / "mpv-install/opt/vidall-player"
     check((installed / "lib/libmpv.so").is_file(), "new libmpv install missing")
     check((installed / "include/mpv/ohcodec_terminal.h").is_file(), "terminal ABI header missing")
@@ -307,7 +352,7 @@ def package(out, phase, sdk, installed, plprefix):
     shutil.copytree(plprefix / "include/libplacebo", target / "include/libplacebo")
     evidence = target / "evidence"
     (evidence / "mpv-original.pc").write_text(rawpc)
-    for rel in ("source-binding.json", "dependency-staging.json", "combined-commands.json", "mpv-link.map"):
+    for rel in ("source-binding.json", "dependency-staging.json", "combined-commands.json", "mpv-link.map", "static-link-binding.json"):
         shutil.copyfile(out / rel, evidence / rel)
     for rel in ("platform-binding.json", "dependency-object-binding.json", "source-package/source-final.json",
                 "locks/tools-before.json", "target-overlay/target-sdk.json"):
