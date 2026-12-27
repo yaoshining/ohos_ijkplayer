@@ -18,8 +18,10 @@ python3 -B tools/ffmpeg9/build.py --ffmpeg-git /tmp/ffmpeg9-git --ndk /path/to/n
 `/tmp/ffmpeg9-sdk/sdk` 候选准备完成后按外部已审核的 manifest SHA-256 校验：
 
 ```sh
-python3 -B tools/ffmpeg9/verify-sdk.py --sdk /tmp/ffmpeg9-sdk/sdk --manifest-sha256 PINNED_SHA256 --ndk /path/to/native
+python3 -B tools/ffmpeg9/verify-sdk.py --sdk /tmp/ffmpeg9-sdk/sdk --manifest-sha256 PINNED_SHA256 --producer-commit PINNED_COMMIT --ndk /path/to/native
 ```
+
+CI 固定 checkout PR head SHA（不使用临时 merge SHA），SDK 上载后再从 Actions 下载，在独立目录核对压缩包 SHA256、manifest 与六库完整 ELF 审计。源码生命周期用 ASan/UBSan 跑已迁移后的真实 OHCodec 代码切片与真实 9.1 pthread helper，HarmonyOS APIs 仍为测试替身，不能替代真机。
 
 实际输出六个新的 regular SONAME 文件（不含旧 ABI 和构建期链接别名），匹配 9.1 公共 API 头文件、直接链接精确 SONAME 的 pkg-config、GPLv3/依赖许可、源码和构建配置、ELF 版本化导出/导入审计及逐文件 SHA256。不得只升级头文件、链接旧 ABI 或重新命名旧 `.so`。
 

@@ -8,12 +8,14 @@ from build import SDK_ID, LIBRARIES, audit_elf, inventory, check
 from port import LOCK, check_sha
 
 
-def verify(sdk, manifest_sha256, ndk):
+def verify(sdk, manifest_sha256, ndk, producer_commit=None):
     manifest = sdk / "manifest.json"
     check_sha(manifest, manifest_sha256)
     meta = json.loads(manifest.read_text())
     check(meta["id"] == SDK_ID and meta["schemaVersion"] == 1, "wrong SDK schema/id")
     check(meta["producer"] == "ohos_ijkplayer" and meta["targetAbi"] == "arm64-v8a", "wrong SDK producer or ABI")
+    if producer_commit is not None:
+        check(meta["producerCommit"] == producer_commit, "SDK producer commit differs from pinned input")
     check(meta["source"]["ffmpegCommit"] == LOCK["upstream"]["commit"] and
           meta["source"]["version"] == LOCK["upstream"]["version"] and meta["abi"] == LOCK["abi"],
           "wrong FFmpeg source or ABI")
@@ -40,5 +42,6 @@ if __name__ == "__main__":
     parser.add_argument("--sdk", required=True, type=Path)
     parser.add_argument("--manifest-sha256", required=True)
     parser.add_argument("--ndk", type=Path)
+    parser.add_argument("--producer-commit")
     args = parser.parse_args()
-    verify(args.sdk.resolve(), args.manifest_sha256, args.ndk.resolve() if args.ndk else None)
+    verify(args.sdk.resolve(), args.manifest_sha256, args.ndk.resolve() if args.ndk else None, args.producer_commit)
