@@ -1,0 +1,32 @@
+# FFmpeg 9.1 OHOS / Dolby Vision 候选 SDK
+
+此独立入口不改写 FFmpeg 8 基线、旧库/历史证据或生产安装。目标为 ARM64 真实新 ABI，延续正常核心的 no-Samba 配置：Player 自己处理 SMB，FFmpeg 保持 GnuTLS/HTTP/HLS 和兼容的 SMB 初始化符号。上游 `dovi_split` 能拆分 P7 NAL，不代表硬解增强层、RPU 色彩还原或原生 DV 输出已经验收。
+
+## 开发
+
+需要 Python 3.12、Git、patch、make、pkg-config；目标编译需要 OpenHarmony NDK 及旧 TLS 配方所需工具。CI 使用之前固定的公开 5.0 Linux NDK 作为诊断工具链，不能当作历史 API24 或正式 DevEco 26 工具链。
+
+```sh
+git init --bare /tmp/ffmpeg9-git
+git -C /tmp/ffmpeg9-git fetch --depth=1 https://github.com/FFmpeg/FFmpeg.git 74e4393595cf2b5857f0da925c4e0dd74ea306e5
+python3 -B tools/ffmpeg9/port.py --ffmpeg-git /tmp/ffmpeg9-git --output /tmp/ffmpeg9-src
+python3 -B tools/ffmpeg9/build.py --ffmpeg-git /tmp/ffmpeg9-git --ndk /path/to/native --output /tmp/ffmpeg9-sdk --jobs 8
+```
+
+输出目录必须不存在并位于 producer checkout 外。构建使用独立 TLS-only sysroot、固定 Git 源快照，不依赖 FFmpeg 8 产物或已有工作树。每次从源码端严格导入已冻结 Phase28/Phase30 实现；`manual-edits.json` 仅包含核对 FFmpeg 9.1 上游 API 后的显式适配，不 fuzzy apply。任何冲突失败即停止。
+
+`/tmp/ffmpeg9-sdk/sdk` 候选准备完成后按外部已审核的 manifest SHA-256 校验：
+
+```sh
+python3 -B tools/ffmpeg9/verify-sdk.py --sdk /tmp/ffmpeg9-sdk/sdk --manifest-sha256 PINNED_SHA256 --ndk /path/to/native
+```
+
+实际输出六个新的 SONAME，匹配 9.1 公共 API 头文件、pkg-config、GPLv3/依赖许可、源码和构建配置、ELF 版本化导出/导入审计及逐文件 SHA256。不得只升级头文件、链接旧 ABI 或重新命名旧 `.so`。
+
+## 边界
+
+- 旧 Phase30 真实设备验收仍仅证明 FFmpeg 8；保留恢复架构不等于新版生命周期已验收。
+- 新版 host 运行四种真实 `dovi_split` 模式只证明 BL/EL/RPU NAL 分离。目标 ARM64 SDK 编译、实际设备硬解、MPV FEL 渲染分别验证。
+- 生成的 SDK 是六库开发候选：`formalArtifactAllowed=false`、`targetRuntimeVerified=false`。后续按同一 FFmpeg 9.1 ABI 重建 MPV + libc++，形成新八库 handoff；不得复用旧 MPV。候选未通过完整联合门禁前不得直接集成稳定版。
+
+[规格、计划和任务](../../specs/001-ffmpeg-ohcodec-producer/ffmpeg9-dolby-vision/spec.md)

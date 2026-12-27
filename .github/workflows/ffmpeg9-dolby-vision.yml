@@ -1,0 +1,100 @@
+name: FFmpeg 9.1 OHCodec 候选构建
+on:
+  pull_request:
+    paths:
+      - 'tools/ffmpeg9/**'
+      - 'specs/001-ffmpeg-ohcodec-producer/ffmpeg9-dolby-vision/**'
+      - '.github/workflows/ffmpeg9-dolby-vision.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  FFMPEG_COMMIT: 74e4393595cf2b5857f0da925c4e0dd74ea306e5
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  host-port-and-bsf:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 固定上游并严格移植
+        run: |
+          set -euo pipefail
+          git init --bare "$RUNNER_TEMP/ffmpeg9-git"
+          git -C "$RUNNER_TEMP/ffmpeg9-git" fetch --depth=1 https://github.com/FFmpeg/FFmpeg.git "$FFMPEG_COMMIT"
+          python3 -B -m py_compile tools/ffmpeg9/port.py tools/ffmpeg9/build.py tools/ffmpeg9/prepare-ndk.py
+          python3 -B tools/ffmpeg9/port.py --ffmpeg-git "$RUNNER_TEMP/ffmpeg9-git" --output "$RUNNER_TEMP/ffmpeg9-src"
+          git diff --exit-code
+      - name: 真实 FFmpeg dovi_split BL/EL/RPU 四模式执行
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/ffmpeg9-host"
+          cd "$RUNNER_TEMP/ffmpeg9-host"
+          "$RUNNER_TEMP/ffmpeg9-src/configure" --disable-everything --disable-autodetect --disable-programs --disable-doc --disable-network --disable-x86asm --disable-avdevice --disable-avformat --disable-avfilter --disable-swscale --disable-swresample --enable-bsf=dovi_split --enable-static --disable-shared
+          make -j"$(nproc)" libavcodec/libavcodec.a libavutil/libavutil.a
+          cc -Wall -Wextra -I. -I"$RUNNER_TEMP/ffmpeg9-src" "$GITHUB_WORKSPACE/tools/ffmpeg9/dovi-split-smoke.c" libavcodec/libavcodec.a libavutil/libavutil.a -lm -pthread -ldl -o dovi-split-smoke
+          ./dovi-split-smoke
+      - name: 旧构建恢复用例独立回归（不替代新目标验证）
+        run: python3 -B tools/ffmpeg8/phase30-close-recovery/test_recovery.py
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ffmpeg9-host-failure
+          path: ${{ runner.temp }}/ffmpeg9-host/ffbuild/config.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  arm64-ohos-sdk-candidate:
+    needs: host-port-and-bsf
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 安装构建工具（诊断宿主，非历史工具链身份）
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config autoconf automake libtool gettext bison flex nasm xz-utils curl cmake ninja-build patch texinfo
+      - name: 固定 NDK 与 FFmpeg 输入
+        run: |
+          set -euo pipefail
+          git init --bare "$RUNNER_TEMP/ffmpeg9-git"
+          git -C "$RUNNER_TEMP/ffmpeg9-git" fetch --depth=1 https://github.com/FFmpeg/FFmpeg.git "$FFMPEG_COMMIT"
+          python3 -B tools/ffmpeg9/prepare-ndk.py --output "$RUNNER_TEMP/ffmpeg9-ndk"
+      - name: 真实 OHOS ARM64 六库构建与新 SDK 审计
+        run: |
+          set -euo pipefail
+          python3 -B tools/ffmpeg9/build.py --ffmpeg-git "$RUNNER_TEMP/ffmpeg9-git" --ndk "$RUNNER_TEMP/ffmpeg9-ndk/ndk" --output "$RUNNER_TEMP/ffmpeg9-sdk" --jobs "$(nproc)"
+          manifest_sha=$(sha256sum "$RUNNER_TEMP/ffmpeg9-sdk/sdk/manifest.json" | cut -d ' ' -f 1)
+          python3 -B tools/ffmpeg9/verify-sdk.py --sdk "$RUNNER_TEMP/ffmpeg9-sdk/sdk" --manifest-sha256 "$manifest_sha" --ndk "$RUNNER_TEMP/ffmpeg9-ndk/ndk"
+          tar -C "$RUNNER_TEMP/ffmpeg9-sdk/sdk" -czf "$RUNNER_TEMP/ffmpeg9.1-ohos-arm64-v8a-candidate.tar.gz" .
+          cd "$RUNNER_TEMP"
+          sha256sum ffmpeg9.1-ohos-arm64-v8a-candidate.tar.gz > ffmpeg9.1-ohos-arm64-v8a-candidate.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg9.1-ohos-arm64-v8a-candidate
+          path: |
+            ${{ runner.temp }}/ffmpeg9.1-ohos-arm64-v8a-candidate.tar.gz
+            ${{ runner.temp }}/ffmpeg9.1-ohos-arm64-v8a-candidate.tar.gz.sha256
+            ${{ runner.temp }}/ffmpeg9-sdk/sdk/manifest.json
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ffmpeg9.1-ohos-arm64-v8a-failure
+          path: |
+            ${{ runner.temp }}/ffmpeg9-sdk/*.log
+            ${{ runner.temp }}/ffmpeg9-sdk/*.json
+            ${{ runner.temp }}/ffmpeg9-sdk/build/ffbuild/config.log
+          if-no-files-found: ignore
+          retention-days: 14

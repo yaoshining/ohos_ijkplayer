@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "upstream": {
+    "repository": "https://github.com/FFmpeg/FFmpeg.git",
+    "version": "9.1",
+    "tag": "n9.1",
+    "tagObject": "9d106a4c5a139fac2a62c349817017191217a9d8",
+    "commit": "74e4393595cf2b5857f0da925c4e0dd74ea306e5"
+  },
+  "abi": {
+    "libavcodec": [
+      63,
+      24,
+      100
+    ],
+    "libavformat": [
+      63,
+      16,
+      100
+    ],
+    "libavutil": [
+      61,
+      19,
+      100
+    ],
+    "libavfilter": [
+      12,
+      8,
+      100
+    ],
+    "libswscale": [
+      10,
+      5,
+      100
+    ],
+    "libswresample": [
+      7,
+      6,
+      100
+    ]
+  },
+  "legacy": {
+    "producer": "279aec9eb681bb8498f55237f70754eb7c3c1e87",
+    "phase28PatchSHA256": "79be2cb1fc52e48cd3edf1d426d66945f1c10c3e8b3f40e149074021260f2570",
+    "phase30BaselineSHA256": "d7c4bcc960d54dcae930168a56fcd6cf2b064e8758294b9e6a98c80768f19499",
+    "recoverPatchSHA256": "55b1966f6d5a819a9f07747f3722bd8dcd39365224219520368e8b2845725293",
+    "phase30RecoveredSHA256": "b1638535c6c13786110ce2b7bc0758e5c0b89355d63929763bfb58891a0e7ae4",
+    "phase30DiagnosticHeaderSHA256": "fa756a28088bba6e1d8ed6308fa6c23dd7998d3309b9238e7ac7fb0b5901723a"
+  },
+  "targetAbi": "arm64-v8a",
+  "formalArtifactAllowed": false
+}

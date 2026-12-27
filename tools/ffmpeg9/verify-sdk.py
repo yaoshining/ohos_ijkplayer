@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Validate an immutable candidate SDK before any MPV or app consumption."""
+import argparse
+import json
+from pathlib import Path
+
+from build import SDK_ID, LIBRARIES, audit_elf, inventory, check
+from port import LOCK, check_sha
+
+
+def verify(sdk, manifest_sha256, ndk):
+    manifest = sdk / "manifest.json"
+    check_sha(manifest, manifest_sha256)
+    meta = json.loads(manifest.read_text())
+    check(meta["id"] == SDK_ID and meta["schemaVersion"] == 1, "wrong SDK schema/id")
+    check(meta["producer"] == "ohos_ijkplayer" and meta["targetAbi"] == "arm64-v8a", "wrong SDK producer or ABI")
+    check(meta["source"]["ffmpegCommit"] == LOCK["upstream"]["commit"] and
+          meta["source"]["version"] == LOCK["upstream"]["version"] and meta["abi"] == LOCK["abi"],
+          "wrong FFmpeg source or ABI")
+    check(meta["formalArtifactAllowed"] is False and meta["targetRuntimeVerified"] is False
+          and meta["diagnosticInjection"] is False, "candidate status changed unexpectedly")
+    actual = [row for row in inventory(sdk) if row["path"] != "manifest.json"]
+    check(meta["files"] == actual, "candidate files differ from immutable manifest")
+    libraries = [row for row in actual if row["path"] in {f"lib/{name}" for name in LIBRARIES}]
+    check(meta["libraries"] == libraries and len(libraries) == len(LIBRARIES),
+          "candidate six-library binding is incomplete")
+    if ndk is not None:
+        check(audit_elf(ndk, sdk) == json.loads((sdk / "evidence/ELF-REPORT.json").read_text()),
+              "candidate ELF evidence differs")
+    print("verified", manifest_sha256,
+          "(file inventory; ELF re-audited)" if ndk else "(file inventory only)")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sdk", required=True, type=Path)
+    parser.add_argument("--manifest-sha256", required=True)
+    parser.add_argument("--ndk", type=Path)
+    args = parser.parse_args()
+    verify(args.sdk.resolve(), args.manifest_sha256, args.ndk.resolve() if args.ndk else None)
