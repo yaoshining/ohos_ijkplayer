@@ -38,3 +38,7 @@ CI 固定 checkout PR head SHA（不使用临时 merge SHA），SDK 上载后再
 `.github/workflows/ffmpeg9-combined.yml` 复用未修改的 Phase18 source/目标 overlay、Linux SDK 与 Rust 离线构建配方。从源码重新构建十静态依赖（含 libdovi 3.3.2），锁定 MPV 0.42 和 libplacebo 7.387 精确提交/子模块及 VidAll_Player 的四个源补丁（包括新版 Khronos Vulkan-Headers 与旧 OpenHarmony native buffer ABI 的显式兼容）。FFmpeg 9.1 与 MPV 使用同一个 Phase18 diagnostic SDK，不把公开 SDK 的六库与旧 MPV/旧 libc++ 拼接；libplacebo 静态链接、同 SDK 编译器实际选择的 libc++ 与锁中摘要核对。
 
 `combined.py` 实际构建和审计 8 个 SONAME，校验 terminal/opaque OHCodec、新 ABI 与十个静态链接输入；`verify-combined.py` 独立验证产物与下载后摘要。候选 ID `004-normal-core-ffmpeg9-dovi`，`formalArtifactAllowed=false`，与历史 004 隔离。真机、图像 A/B、正式工具链身份与完整许可证认证仍未完成。
+
+### Preserve-host ABI v2（TV 首测发现的阻塞）
+
+旧候选 17966345250 的 MPV 缺宿主存活恢复的 6 个真实动态符号；尽管八库摘要及 ELF 通过，TV preserve-host 初始化正确拒绝，旧候选仅为构建证据。新候选固定 B 72701c0 的完整宿主恢复链并维护旧 source contract。公开头须来自实际编译的 common/host_recovery_api.h；ARM64 Clang 检查 ABI 0x00020000、fault record 布局/函数签名；实际 ELF 要求历史 64 公共符号（54 base + 10 extension，允许上游新增 public API、拒绝内部恢复 symbols 泄漏）、下载后复验，不允许降级或空壳实现。Manifest hostRecovery 的 `targetRuntimeVerified` 始终 false，直至独立设备验收。

@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from combined import EIGHT, PLAN, ARCHIVES, runtime_elf, audit_mpv_pc
+from combined import EIGHT, PLAN, ARCHIVES, runtime_elf, audit_mpv_pc, audit_host_recovery_header
 from build import audit_elf, audit_pkgconfig, check, inventory
 from port import check_sha, LOCK
 
@@ -32,6 +32,10 @@ def verify(root, pinned, producer, ndk):
     check(physical == EIGHT, "unexpected other runtime library")
     audit_pkgconfig(root)
     audit_mpv_pc(root)
+    check(meta['hostRecovery'] == audit_host_recovery_header(ndk, root), "preserve-host public ABI manifest differs")
+    baseline = json.loads((root / 'evidence/historical-host-recovery-static-validation.json').read_text())['api']['publicSymbols']
+    check(set(baseline) == set(PLAN['historicalHostABI']['publicSymbols']) and len(baseline) == 64,
+          "historic public ABI evidence changed")
     link = json.loads((root / "evidence/static-link-binding.json").read_text())
     staged = {Path(x["path"]).name: x["stagedSHA256"] for x in json.loads((root / "evidence/dependency-staging.json").read_text()) if x["path"].startswith("lib/") and x["path"].endswith(".a")}
     check(set(staged) == ARCHIVES and {x['name'] for x in link['archives']} == ARCHIVES | {'libplacebo.a'}, "static closure differs")
@@ -44,7 +48,7 @@ def verify(root, pinned, producer, ndk):
           "combined ELF evidence differs")
     check(audit_elf(ndk, root) == json.loads((root / "evidence/ELF-REPORT.json").read_text()),
           "FFmpeg ELF evidence differs")
-    print(json.dumps({k: meta[k] for k in ("id", "producerCommit", "targetAbi", "source", "libraries",
+    print(json.dumps({k: meta[k] for k in ("id", "producerCommit", "targetAbi", "source", "libraries", "hostRecovery",
                                          "formalArtifactAllowed", "targetRuntimeVerified")}, indent=2))
     print("verified downloaded combined SDK", pinned)
 

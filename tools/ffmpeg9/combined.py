@@ -27,6 +27,12 @@ PC = {"libass", "fontconfig", "freetype2", "fribidi", "harfbuzz", "lcms2",
       "lua", "libxml-2.0", "shaderc", "dovi"}
 TERMINAL = {"mpv_ohcodec_terminal_api_version", "mpv_ohcodec_terminal_register",
             "mpv_ohcodec_terminal_enable", "mpv_ohcodec_terminal_snapshot"}
+HOST_RECOVERY = {"mpv_host_recovery_api_version", "mpv_host_recovery_generation",
+                 "mpv_host_recovery_audio_pending", "mpv_host_recovery_stop_audio",
+                 "mpv_host_fault_snapshot", "mpv_host_loadfile_async"}
+LEGACY_PUBLIC_API = set(PLAN["historicalHostABI"]["publicSymbols"])
+HOST_RECOVERY_ABI = 0x00020000
+HOST_RECOVERY_HEADER = "include/mpv/host_recovery_api.h"
 
 
 def gitstore(root, name, item):
@@ -70,6 +76,17 @@ def sources(out):
     patches = out / "patches"
     patches.mkdir()
     patch_rows = []
+    historical = PLAN["historicalHostABI"]
+    baseline_ref = patch_repo["commit"] + ":" + historical["path"]
+    check(capture(["git", "-C", str(git_patches), "rev-parse", baseline_ref]).strip() == historical["gitBlob"],
+          "stable preserve-host ABI source changed")
+    baseline_data = subprocess.check_output(["git", "-C", str(git_patches), "show", baseline_ref])
+    check(len(baseline_data) == historical["size"], "stable preserve-host ABI evidence size differs")
+    baseline_path = out / "historical-host-recovery-static-validation.json"
+    baseline_path.write_bytes(baseline_data)
+    baseline_symbols = json.loads(baseline_data)["api"]["publicSymbols"]
+    check(set(baseline_symbols) == LEGACY_PUBLIC_API and len(baseline_symbols) == 64,
+          "stable preserve-host public ABI baseline differs")
     for item in patch_repo["patches"]:
         ref = patch_repo["commit"] + ":" + item["path"]
         check(capture(["git", "-C", str(git_patches), "rev-parse", ref]).strip() == item["gitBlob"],
@@ -262,6 +279,7 @@ def build_mpv(out, phase, src, sdk, jobs):
     installed = out / "mpv-install/opt/vidall-player"
     check((installed / "lib/libmpv.so").is_file(), "new libmpv install missing")
     check((installed / "include/mpv/ohcodec_terminal.h").is_file(), "terminal ABI header missing")
+    audit_host_recovery_header(ndk, installed, src / "mpv/common/host_recovery_api.h")
     return installed, plprefix
 
 
@@ -277,6 +295,48 @@ def audit_mpv_pc(root):
           "MPV pkg-config header root differs")
     check(root / "lib" in dirs and all(x.is_relative_to(root) and x.is_dir() for x in dirs) and
           ("-lmpv" in libs or "-l:libmpv.so" in libs), "MPV pkg-config shared link root differs")
+
+
+def require_mpv_exports(exports):
+    names = {sym.split("@")[0] for sym in exports}
+    missing = (LEGACY_PUBLIC_API | TERMINAL | HOST_RECOVERY) - names
+    check(not missing, f"MPV preserve-host/terminal dynamic ABI exports missing: {sorted(missing)}")
+    leaked = {name for name in names if name.startswith(("mp_host_", "mp_ohcodec_terminal_", "mpv_ohcodec_handoff_test_", "host_probe_"))}
+    check(not leaked, f"MPV internal recovery ABI leaked: {sorted(leaked)}")
+
+
+def audit_host_recovery_header(ndk, root, source_header=None):
+    header = root / HOST_RECOVERY_HEADER
+    check(header.is_file() and not header.is_symlink(), "missing public preserve-host ABI header")
+    if source_header is not None:
+        check(source_header.is_file() and sha(source_header) == sha(header), "installed host recovery header not from compiled source")
+    probe = """
+#include <stddef.h>
+#include <stdint.h>
+#include <mpv/client.h>
+#include <mpv/host_recovery_api.h>
+#define SAME_TYPE(fn, type) _Generic(&(fn), type: 1, default: 0)
+_Static_assert(MPV_HOST_RECOVERY_ABI_VERSION == 0x00020000u, "host recovery ABI v2");
+_Static_assert(sizeof(mpv_host_fault_record) == 24, "fault record size");
+_Static_assert(offsetof(mpv_host_fault_record, size) == 0, "fault size offset");
+_Static_assert(offsetof(mpv_host_fault_record, session_id) == 8, "session identity offset");
+_Static_assert(offsetof(mpv_host_fault_record, load_generation) == 16, "load identity offset");
+_Static_assert(SAME_TYPE(mpv_host_recovery_api_version, uint32_t (*)(void)), "version signature");
+_Static_assert(SAME_TYPE(mpv_host_recovery_generation, uint64_t (*)(void)), "generation signature");
+_Static_assert(SAME_TYPE(mpv_host_recovery_audio_pending, unsigned (*)(void)), "audio pending signature");
+_Static_assert(SAME_TYPE(mpv_host_recovery_stop_audio, void (*)(void)), "audio stop signature");
+_Static_assert(SAME_TYPE(mpv_host_fault_snapshot, int (*)(mpv_host_fault_record *)), "fault snapshot signature");
+_Static_assert(SAME_TYPE(mpv_host_loadfile_async, int (*)(struct mpv_handle *, uint64_t, uint64_t, const char **)),
+               "load identity signature");
+"""
+    command = [str(ndk / "llvm/bin/clang"), "--target=aarch64-linux-ohos",
+               "--sysroot=" + str(ndk / "sysroot"), "-I" + str(root / "include"),
+               "-x", "c", "-std=c11", "-Werror", "-fsyntax-only", "-"]
+    subprocess.run(command, input=probe, text=True, check=True)
+    print("actual ARM64 preserve-host public ABI v2 layout and six signatures compiled; runtime pending")
+    return {"abiVersion": HOST_RECOVERY_ABI, "header": HOST_RECOVERY_HEADER,
+            "headerSHA256": sha(header), "exports": sorted(HOST_RECOVERY), "historicalRequiredPublicCount": len(LEGACY_PUBLIC_API),
+            "historicalPublicGitBlob": PLAN["historicalHostABI"]["gitBlob"], "targetRuntimeVerified": False}
 
 
 def runtime_elf(ndk, root):
@@ -303,7 +363,7 @@ def runtime_elf(ndk, root):
         providers[name] = {sym.replace("@@", "@") for sym in exports}
         requires[name] = {sym.replace("@@", "@") for sym in imports if SYMBOL_VERSION.search(sym)}
         if name == "libmpv.so":
-            check(TERMINAL <= {sym.split("@")[0] for sym in exports}, "terminal exports lost")
+            require_mpv_exports(exports)
             check(any(sym.split("@")[0] == "av_ohcodec_release_buffer" for sym in requires[name]), "MPV lost opaque OHCodec ABI")
             check("libavcodec.so.63" in needed, "MPV did not link new FFmpeg")
             # Vendor extension strings must remain in the actual binary. This
@@ -335,6 +395,7 @@ def package(out, phase, sdk, installed, plprefix):
           "libc++ bytes not bound to locked target overlay")
     shutil.copyfile(runtime, target / "lib/libc++_shared.so")
     shutil.copytree(installed / "include/mpv", target / "include/mpv")
+    host_recovery = audit_host_recovery_header(ndk, target, out / "sources/mpv/common/host_recovery_api.h")
     pc = installed / "lib/pkgconfig/mpv.pc"
     check(pc.is_file(), "MPV pkg-config missing")
     rawpc = pc.read_text()
@@ -352,7 +413,8 @@ def package(out, phase, sdk, installed, plprefix):
     shutil.copytree(plprefix / "include/libplacebo", target / "include/libplacebo")
     evidence = target / "evidence"
     (evidence / "mpv-original.pc").write_text(rawpc)
-    for rel in ("source-binding.json", "dependency-staging.json", "combined-commands.json", "mpv-link.map", "static-link-binding.json"):
+    for rel in ("source-binding.json", "dependency-staging.json", "combined-commands.json", "mpv-link.map", "static-link-binding.json",
+                "historical-host-recovery-static-validation.json"):
         shutil.copyfile(out / rel, evidence / rel)
     for rel in ("platform-binding.json", "dependency-object-binding.json", "source-package/source-final.json",
                 "locks/tools-before.json", "target-overlay/target-sdk.json"):
@@ -394,6 +456,7 @@ def package(out, phase, sdk, installed, plprefix):
         "source": {**base_manifest["source"], "mpvCommit": PLAN["mpv"]["commit"],
                    "libplaceboCommit": PLAN["libplacebo"]["commit"], "patchCommit": PLAN["patchRepo"]["commit"]},
         "abi": base_manifest["abi"], "ffmpegSdkManifestSHA256": sha(sdk / "manifest.json"),
+        "hostRecovery": host_recovery,
         "libraries": [r for r in files if r["path"] in {f"lib/{name}" for name in EIGHT}],
         "files": files, "deviceAcceptanceStatus": "pending", "historicalToolchainIdentityProven": False,
         "completeSupplyChainCertification": False,

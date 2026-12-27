@@ -12,6 +12,8 @@
 - [x] A06b 同一 SDK 重建十依赖、FFmpeg 六库及 libplacebo 7.387 真正目标编译通过（52074582346）；MPV 首轮编译因 `.pc` literal include/lib 根未重定位而失败。
 - [x] A06c `.pc` 实际解析通过；修复新版 Khronos/旧 OHOS Vulkan vendor ABI（B cb11340 source、双官方 header compile），第三轮完整 MPV ARM64 编译、链接、安装成功（52078672510）；旧 map 字符串断言误判路径。
 - [x] A06d 独立下载失败日志实测（52081555315）：十实际静态库+LP 均由 linker 选中，fontconfig 27、libass 28、xml2 33，原路径 `pkgconfig/../../lib` 未归一。
-- [ ] A06e 归一精确路径、真实 argv/map/trace 成员、no-undefined 和最终八库 ELF / 下载后 handoff。
+- [x] A06e 归一精确路径、真实 argv/map/trace 成员、no-undefined 和八库 ELF / 下载后 handoff 通过（52081943134）。
+- [x] A06f TV 首轮 preserve-host 初始化拒绝旧候选：6 个 host recovery ABI v2 exports 缺失。旧 artifact 17966345250 仅构建证据；不能继续设备/正式消费。根因是 B historical host-recovery 源链未纳入联合 MPV producer。
+- [ ] A06g 固定 B 72701c0 实际完整 host recovery 源补丁（包含旧 terminal、代际/音频、故障归属与新候选 Pause），目标 ARM64 ABI v2 header/layout/six signatures、历史 64 public dynamic exports、新八库重新下载复验；真机 preserve-host 重测之后才能继续 P5/FEL。
 - [ ] A07 三仓联合 RPU/FEL 图像 A/B、HDR 回退、Matroska/MP4/SMB/HTTPS、关闭/seek 和 SDR/HDR 长播设备验证。
 - [ ] A08 真实检查结果、PR 审查和用户授权后正式交付。禁止在本开发分支自动 merge/release。
