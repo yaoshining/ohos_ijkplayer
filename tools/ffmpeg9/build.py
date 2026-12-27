@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 
@@ -114,12 +115,37 @@ def relocate_pkgconfig(sdk):
         content = pc.read_text()
         check(content.count("prefix=/opt/ohos-ffmpeg9") == 1, f"unexpected pkgconfig prefix {pc}")
         content = content.replace("prefix=/opt/ohos-ffmpeg9", "prefix=${pcfiledir}/../..", 1)
+        # FFmpeg emits literal libdir/includedir, not necessarily ${prefix}.
+        content = content.replace("/opt/ohos-ffmpeg9/", "${prefix}/")
+        check("/opt/ohos-ffmpeg9" not in content, f"unrelocated SDK path in {pc}")
         content = linker.sub(lambda m: f"-l:{names[m.group(1)]}", content)
         pc.write_text(content)
         key = pc.stem
         if key in LOCK["abi"]:
             major = LOCK["abi"][key][0]
             check(f"-l:{key}.so.{major}" in content, f"pkg-config lacks exact SONAME: {pc}")
+
+
+def audit_pkgconfig(sdk):
+    """Ask real pkg-config to resolve public flags from this exact installed tree."""
+    sdk = sdk.resolve()
+    env = clean_env()
+    env.update(PKG_CONFIG_PATH=str(sdk / "lib/pkgconfig"),
+               PKG_CONFIG_LIBDIR=str(sdk / "lib/pkgconfig"), PKG_CONFIG_SYSROOT_DIR="")
+    for library, version in LOCK["abi"].items():
+        def query(flag):
+            return subprocess.check_output(["pkg-config", flag, library], text=True, env=env).strip()
+        check(query("--modversion") == ".".join(map(str, version)), f"wrong package version {library}")
+        cflags, libs = shlex.split(query("--cflags")), shlex.split(query("--libs"))
+        includes = {Path(arg[2:]).resolve() for arg in cflags if arg.startswith("-I")}
+        directories = {Path(arg[2:]).resolve() for arg in libs if arg.startswith("-L")}
+        check(sdk / "include" in includes and all(p.is_relative_to(sdk) and p.is_dir() for p in includes),
+              f"pkg-config header root differs {library}: {includes}")
+        check(sdk / "lib" in directories and all(p.is_relative_to(sdk) and p.is_dir() for p in directories),
+              f"pkg-config link root differs {library}: {directories}")
+        name = f"{library}.so.{version[0]}"
+        check(f"-l:{name}" in libs and (sdk / "lib" / name).is_file(), f"pkg-config SONAME differs {library}")
+    print("pkg-config verified all 6 exact versions, include directories and SONAME paths")
 
 
 def audit_elf(ndk, sdk):
@@ -239,6 +265,7 @@ def build(args):
     (out / "install/opt/ohos-ffmpeg9").rename(sdk)
     canonicalize_runtime(sdk)
     relocate_pkgconfig(sdk)
+    audit_pkgconfig(sdk)
     for header in ("libavcodec/ohcodec_buffer.h", "libavformat/ohcodec_smb_runtime.h"):
         check((sdk / "include" / header).is_file(), f"missing public ABI header {header}")
 

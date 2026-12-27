@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from build import canonicalize_runtime, relocate_pkgconfig, LOCK, LIBRARIES
+from build import canonicalize_runtime, relocate_pkgconfig, audit_pkgconfig, LOCK, LIBRARIES
 
 
 class CandidatePackaging(unittest.TestCase):
@@ -12,6 +12,7 @@ class CandidatePackaging(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.lib = self.root / "lib"
         (self.lib / "pkgconfig").mkdir(parents=True)
+        (self.root / "include").mkdir()
         for library, version in LOCK["abi"].items():
             major = f"{library}.so.{version[0]}"
             full = f"{library}.so." + ".".join(map(str, version))
@@ -19,7 +20,9 @@ class CandidatePackaging(unittest.TestCase):
             (self.lib / major).symlink_to(full)
             (self.lib / (library + ".so")).symlink_to(major)
             (self.lib / "pkgconfig" / (library + ".pc")).write_text(
-                f"prefix=/opt/ohos-ffmpeg9\nLibs: -L${{libdir}} -l{library[3:]}\n"
+                "prefix=/opt/ohos-ffmpeg9\nlibdir=/opt/ohos-ffmpeg9/lib\nincludedir=/opt/ohos-ffmpeg9/include\n"
+                f"Name: {library}\nDescription: SDK test fixture\nVersion: {'.'.join(map(str, version))}\n"
+                f"Libs: -L${{libdir}} -l{library[3:]}\nCflags: -I${{includedir}}\n"
             )
 
     def tearDown(self):
@@ -34,10 +37,22 @@ class CandidatePackaging(unittest.TestCase):
             self.assertFalse(file.is_symlink())
             self.assertEqual(file.read_bytes(), (f"{library}.so." + ".".join(map(str, version))).encode())
         relocate_pkgconfig(self.root)
+        audit_pkgconfig(self.root)
         for library, version in LOCK["abi"].items():
             pc = (self.lib / "pkgconfig" / (library + ".pc")).read_text()
             self.assertIn("prefix=${pcfiledir}/../..", pc)
+            self.assertIn("includedir=${prefix}/include", pc)
+            self.assertIn("libdir=${prefix}/lib", pc)
+            self.assertNotIn("/opt/ohos-ffmpeg9", pc)
             self.assertIn(f"-l:{library}.so.{version[0]}", pc)
+
+    def test_wrong_include_path_is_rejected(self):
+        canonicalize_runtime(self.root)
+        relocate_pkgconfig(self.root)
+        path = self.lib / 'pkgconfig/libavutil.pc'
+        path.write_text(path.read_text().replace('includedir=${prefix}/include', 'includedir=/opt/missing'))
+        with self.assertRaises(ValueError):
+            audit_pkgconfig(self.root)
 
     def test_foreign_version_is_rejected(self):
         (self.lib / "libavcodec.so.62").write_bytes(b"legacy")

@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'tools/ffmpeg9/combined*'
+      - 'tools/ffmpeg9/build.py'
+      - 'tools/ffmpeg9/verify-sdk.py'
       - 'tools/ffmpeg9/verify-combined.py'
       - '.github/workflows/ffmpeg9-combined.yml'
   workflow_dispatch:

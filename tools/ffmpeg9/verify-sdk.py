@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from build import SDK_ID, LIBRARIES, audit_elf, inventory, check
+from build import SDK_ID, LIBRARIES, audit_elf, audit_pkgconfig, inventory, check
 from port import LOCK, check_sha
 
 
@@ -30,6 +30,7 @@ def verify(sdk, manifest_sha256, ndk, producer_commit=None):
     check(physical == LIBRARIES, "foreign FFmpeg ABI or development alias in candidate")
     check(meta["libraries"] == libraries and len(libraries) == len(LIBRARIES),
           "candidate six-library binding is incomplete")
+    audit_pkgconfig(sdk)
     if ndk is not None:
         check(audit_elf(ndk, sdk) == json.loads((sdk / "evidence/ELF-REPORT.json").read_text()),
               "candidate ELF evidence differs")
