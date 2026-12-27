@@ -1,0 +1,40 @@
+name: Diagnose archived MPV target link trace
+on:
+  push:
+    branches: ['codex/ffmpeg9-link-diagnosis']
+    paths: ['.github/workflows/ffmpeg9-link-diagnose.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  archived:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ffmpeg9-mpv42-combined-failure
+          run-id: 52078672510
+          github-token: ${{ github.token }}
+          repository: yaoshining/ohos_ijkplayer
+          path: downloaded
+      - name: Inspect prior real target compile logs
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re, shlex
+          roots=[*Path('downloaded').rglob('mpv-1.log')]
+          assert len(roots)==1,roots
+          lines=roots[0].read_text(errors='replace').splitlines()
+          commands=[line for line in lines if '-shared' in line and '-o libmpv.so' in line]
+          assert len(commands)==1,len(commands)
+          args=shlex.split(commands[0])
+          print("actual link tokens:", [x for x in args if ".a" in x or x.startswith(("-L","-l"))])
+          names=["libass.a","libfontconfig.a","libfreetype.a","libfribidi.a","libharfbuzz.a","liblcms2.a","liblua.a","libxml2.a","libshaderc_combined.a","libdovi.a","libplacebo.a"]
+          for name in names:
+              matched=[line for line in lines if name in line and line!=commands[0]]
+              print(name, "trace count=",len(matched),"samples=",matched[:4])
+          setup=[*Path('downloaded').rglob('mpv-0.log')]
+          if setup:
+              print("MPV setup dep info:", [x for x in setup[0].read_text().splitlines() if 'fontconfig' in x or 'libass' in x])
+          PY
