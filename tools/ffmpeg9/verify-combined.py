@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from combined import EIGHT, PLAN, runtime_elf
+from combined import EIGHT, PLAN, runtime_elf, audit_mpv_pc
 from build import audit_elf, audit_pkgconfig, check, inventory
 from port import check_sha, LOCK
 
@@ -31,6 +31,7 @@ def verify(root, pinned, producer, ndk):
     physical = {p.name for p in (root / "lib").iterdir() if p.is_file() and ".so" in p.name}
     check(physical == EIGHT, "unexpected other runtime library")
     audit_pkgconfig(root)
+    audit_mpv_pc(root)
     check(runtime_elf(ndk, root) == json.loads((root / "evidence/COMBINED-ELF-REPORT.json").read_text()),
           "combined ELF evidence differs")
     check(audit_elf(ndk, root) == json.loads((root / "evidence/ELF-REPORT.json").read_text()),

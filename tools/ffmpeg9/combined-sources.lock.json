@@ -45,7 +45,7 @@
     ],
     "patchRepo": {
       "url": "https://github.com/yaoshining/VidAll_Player.git",
-      "commit": "32d3b146828fcc328733a59e9523bf3305584d48",
+      "commit": "cb11340ec7fedc4c666f5ccd7e1823fba82fc3c9",
       "patches": [
         {
           "path": "native/patches/dolby-vision-next/mpv-v0.42.0-ohos-initial.patch",
@@ -63,6 +63,12 @@
           "path": "native/patches/dolby-vision-next/mpv-v0.42.0-ohcodec-lifecycle.patch",
           "gitBlob": "2e271ae6cc8c20bbea40cd49eae497b7fd9a71b5",
           "size": 68813,
+          "target": "mpv"
+        },
+        {
+          "path": "native/patches/dolby-vision-next/mpv-v0.42.0-ohos-vulkan-headers.patch",
+          "gitBlob": "8826ccd555452e53f869280c31d449f0cbaef90a",
+          "size": 3191,
           "target": "mpv"
         }
       ]
@@ -82,6 +88,14 @@
       "id": "004-normal-core-ffmpeg9-dovi",
       "formalArtifactAllowed": false,
       "targetRuntimeVerified": false
+    },
+    "legacyVulkanHeader": {
+      "url": "https://github.com/openharmony/third_party_vulkan-headers.git",
+      "commit": "c412f30581628826de3e6421a319af260239bd17",
+      "nativeBufferExtension": "VK_OHOS_native_buffer",
+      "externalMemoryExtension": "VK_OHOS_external_memory",
+      "legacyNativeBufferHandleBit": "0x00002000",
+      "newKhronosHandleBit": "0x00008000"
     }
   }
 }

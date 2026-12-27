@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -219,6 +220,20 @@ def build_mpv(out, phase, src, sdk, jobs):
     return installed, plprefix
 
 
+def audit_mpv_pc(root):
+    env = pkg_environment([root / "lib/pkgconfig"], root)
+    def query(flag):
+        return subprocess.check_output(["pkg-config", flag, "mpv"], text=True, env=env).strip()
+    check(re.fullmatch(r"\d+\.\d+\.\d+", query("--modversion")), "missing real MPV client ABI metadata")
+    flags, libs = shlex.split(query("--cflags")), shlex.split(query("--libs"))
+    includes = {Path(x[2:]).resolve() for x in flags if x.startswith("-I")}
+    dirs = {Path(x[2:]).resolve() for x in libs if x.startswith("-L")}
+    check(root / "include" in includes and all(x.is_relative_to(root) and x.is_dir() for x in includes),
+          "MPV pkg-config header root differs")
+    check(root / "lib" in dirs and all(x.is_relative_to(root) and x.is_dir() for x in dirs) and
+          ("-lmpv" in libs or "-l:libmpv.so" in libs), "MPV pkg-config shared link root differs")
+
+
 def runtime_elf(ndk, root):
     result = []
     providers, requires = {}, {}
@@ -246,6 +261,11 @@ def runtime_elf(ndk, root):
             check(TERMINAL <= {sym.split("@")[0] for sym in exports}, "terminal exports lost")
             check(any(sym.split("@")[0] == "av_ohcodec_release_buffer" for sym in requires[name]), "MPV lost opaque OHCodec ABI")
             check("libavcodec.so.63" in needed, "MPV did not link new FFmpeg")
+            # Vendor extension strings must remain in the actual binary. This
+            # proves retained compiled capability checks, not device support.
+            code = p.read_bytes()
+            check(all(name + b"\0" in code for name in (b"VK_OHOS_native_buffer", b"VK_OHOS_external_memory", b"VK_OHOS_surface")),
+                  "OHOS Vulkan native/external/surface extension checks missing")
         result.append({"name": name, "size": p.stat().st_size, "sha256": sha(p), "needed": needed,
                        "exports": sorted(exports), "ffmpegVersionedImports": sorted(requires[name])})
     for row in result:
@@ -272,10 +292,21 @@ def package(out, phase, sdk, installed, plprefix):
     shutil.copytree(installed / "include/mpv", target / "include/mpv")
     pc = installed / "lib/pkgconfig/mpv.pc"
     check(pc.is_file(), "MPV pkg-config missing")
-    (target / "lib/pkgconfig/mpv.pc").write_text(pc.read_text().replace("prefix=/opt/vidall-player", "prefix=${pcfiledir}/../.."))
+    rawpc = pc.read_text()
+    relocated_pc = rawpc.replace("prefix=/opt/vidall-player", "prefix=${pcfiledir}/../..").replace(
+        "/opt/vidall-player/", "${prefix}/")
+    check("/opt/vidall-player" not in relocated_pc, "unrelocated MPV pkg-config path")
+    # Shared-only libmpv: private static dependencies were linked into the
+    # library, not distributed as linkable archives. Preserve raw producer PC
+    # in evidence; advertise the public shared interface only.
+    relocated_pc = "\n".join(line for line in relocated_pc.splitlines()
+                             if not line.startswith(("Requires.private:", "Libs.private:"))) + "\n"
+    (target / "lib/pkgconfig/mpv.pc").write_text(relocated_pc)
+    audit_mpv_pc(target)
     # libplacebo remains static; preserve headers and actual static link proof as evidence.
     shutil.copytree(plprefix / "include/libplacebo", target / "include/libplacebo")
     evidence = target / "evidence"
+    (evidence / "mpv-original.pc").write_text(rawpc)
     for rel in ("source-binding.json", "dependency-staging.json", "combined-commands.json", "mpv-link.map"):
         shutil.copyfile(out / rel, evidence / rel)
     for rel in ("platform-binding.json", "dependency-object-binding.json", "source-package/source-final.json",
