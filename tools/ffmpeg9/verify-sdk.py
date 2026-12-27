@@ -4,8 +4,9 @@ import argparse
 import json
 from pathlib import Path
 
-from build import SDK_ID, LIBRARIES, audit_elf, audit_pkgconfig, inventory, check
+from build import SDK_ID, LIBRARIES, audit_elf, audit_pkgconfig, inventory, check, audit_cooperative_codec
 from port import LOCK, check_sha
+
 
 
 def verify(sdk, manifest_sha256, ndk, producer_commit=None):
@@ -31,6 +32,7 @@ def verify(sdk, manifest_sha256, ndk, producer_commit=None):
     check(meta["libraries"] == libraries and len(libraries) == len(LIBRARIES),
           "candidate six-library binding is incomplete")
     audit_pkgconfig(sdk)
+    audit_cooperative_codec(sdk)
     if ndk is not None:
         check(audit_elf(ndk, sdk) == json.loads((sdk / "evidence/ELF-REPORT.json").read_text()),
               "candidate ELF evidence differs")

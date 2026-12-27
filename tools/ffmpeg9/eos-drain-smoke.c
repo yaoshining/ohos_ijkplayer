@@ -52,6 +52,7 @@ static int av_fifo_write(AVFifo *fifo, OHCodecDecQueueItem *item, int count) {
     assert(count == 1); if (fifo->count == 64) return -1;
     fifo->item[(fifo->head + fifo->count++) % 64] = *item; return 0;
 }
+static unsigned av_fifo_can_read(AVFifo *fifo) { return fifo->count; }
 static void av_fifo_reset2(AVFifo *fifo) { fifo->head = fifo->count = 0; }
 typedef struct { uint8_t *data; int size, flags; int64_t pts; } AVPacket;
 typedef struct { int64_t pts; } AVFrame;
@@ -75,6 +76,11 @@ typedef struct OHCodecDecContext {
     int decode_status;
     bool input_eof, eof_sent, locks_initialized, queues_initialized;
     int drain_error; int64_t drain_remaining_us;
+    int async_receive, retry_pending;
+    int64_t feed_remaining_us;
+    bool drain_error_reported;
+    uint64_t wait_calls, wait_total_us, wait_max_us;
+    uint64_t retry_input, retry_output, output_wakes;
 } OHCodecDecContext;
 struct AVCodecContext { OHCodecDecContext *priv_data; int pkt_timebase; };
 static atomic_int packet_fetches, normal_pushes, eos_pushes, zero_pushes, output_eos;
@@ -104,6 +110,7 @@ static int ff_oh_hdr_prepare(void *hdr, AVCodecContext *a, const uint8_t *d, int
 static int oh_decode_parse_dovi(AVCodecContext *a, const AVPacket *pkt) { (void)a;(void)pkt;return 0; }
 static int ff_decode_get_packet(AVCodecContext *a, AVPacket *pkt) {
     (void)a; atomic_fetch_add(&packet_fetches,1);
+    if (atomic_load(&packet_cursor)<0) return AVERROR(EAGAIN);
     if (atomic_fetch_add(&packet_cursor,1) == 0) {
         *pkt = (AVPacket){packet_data, sizeof(packet_data), AV_PKT_FLAG_KEY, 100}; return 0;
     }
@@ -141,7 +148,7 @@ static int oh_decode_output_frame(AVCodecContext *a, AVFrame *frame, OHCodecDecQ
 
 struct fixture {
     OH_AVCodec dec; OHCodecDecContext ctx; OHCodecDecRef ref; AVCodecContext av;
-    AVBufferRef buffer; AVFifo input, output; OH_AVBuffer frames[4];
+    AVBufferRef buffer; AVFifo input, output; OH_AVBuffer frames[16];
 };
 static void setup(struct fixture *f) {
     memset(f,0,sizeof(*f));
@@ -212,6 +219,13 @@ static void *fault(void *arg) {
 static void *flush(void *arg) {
     struct fixture *f=arg;wait_eos(1);sleep_ms(180);oh_decode_flush(&f->av);return NULL;
 }
+static void emit(struct fixture *f, unsigned i, unsigned flags) {
+    f->frames[i].attr=(OH_AVCodecBufferAttr){.pts=10+i,.flags=flags};
+    oh_decode_on_output(&f->dec,i,&f->frames[i],&f->ref);
+}
+static void *early_frame(void *arg) {
+    struct fixture *f=arg;sleep_ms(20);emit(f,0,0);return NULL;
+}
 int main(int argc,char **argv) {
     assert(argc==2);struct fixture f;setup(&f);
     if(!strcmp(argv[1],"old-repro")){
@@ -247,6 +261,110 @@ int main(int argc,char **argv) {
         // Prior epoch submitted data + EOS but no output; reset counters for new epoch.
         atomic_store(&packet_fetches,0);atomic_store(&normal_pushes,0);atomic_store(&eos_pushes,0);
         valid_epoch(&f,false,1,false);puts("PASS flush cancels in-flight drain and restarts fresh epoch");
+#if !defined(OLD_SOURCE) && !defined(SCHED_SOURCE)
+    } else if(!strcmp(argv[1],"sync-backpressure-red")){
+        // Same graph owns the first frame, so only the caller can release it
+        // and cause further native callbacks. Blocking on receive deadlocks.
+        inputs(&f,4);AVFrame frame;
+        for(unsigned i=0;i<8;i++)emit(&f,i,0);
+        for(unsigned i=0;i<8;i++)assert(oh_decode_receive_frame(&f.av,&frame)==0 && frame.pts==10+i);
+        int64_t start=p27_monotonic_us();
+        assert(oh_decode_receive_frame(&f.av,&frame)==AVERROR(ETIMEDOUT));
+        assert(p27_monotonic_us()-start>=4900000);
+        puts("RED prior synchronous drain starves same-thread release until timeout");
+    } else if(!strcmp(argv[1],"sync-output-wake-red")){
+        // Output arrives while waiting for a native input callback.
+        pthread_t t; assert(!pthread_create(&t,NULL,early_frame,&f));
+        AVFrame frame;
+        assert(oh_decode_receive_frame(&f.av,&frame)==AVERROR(EAGAIN));
+        assert(!pthread_join(t,NULL));
+        assert(f.output.count==1);
+        puts("RED prior ordinary input wait ignores ready output for 100ms");
+#endif
+#ifdef SCHED_SOURCE
+    } else if(!strcmp(argv[1],"output-wake")){
+        pthread_t t;assert(!pthread_create(&t,NULL,early_frame,&f));AVFrame frame;
+        assert(oh_decode_receive_frame(&f.av,&frame)==0 && frame.pts==10);
+        assert(!pthread_join(t,NULL));
+        assert(f.ctx.output_wakes==1 && f.ctx.wait_calls==1);
+        assert(f.ctx.wait_max_us<95000);
+        puts("PASS normal wait wakes on output while input queue remains empty");
+    } else if(!strcmp(argv[1],"async-backpressure")){
+        f.ctx.async_receive=1;inputs(&f,4);AVFrame frame;
+        for(unsigned i=0;i<8;i++)emit(&f,i,0);
+        for(unsigned i=0;i<8;i++)assert(oh_decode_receive_frame(&f.av,&frame)==0 && frame.pts==10+i);
+        // Emulate same-thread graph holding 8 frames, releasing a token only when the
+        // decoder yields; native publishes the next frame exactly then.
+        for(unsigned i=8;i<=240;i++){
+            int64_t start=p27_monotonic_us();
+            assert(oh_decode_receive_frame(&f.av,&frame)==AVERROR(EAGAIN));
+            assert(f.ctx.retry_pending && p27_monotonic_us()-start<100000);
+            unsigned slot=i%16;
+            f.frames[slot].attr=(OH_AVCodecBufferAttr){.pts=10+i,.flags=i==240?AVCODEC_BUFFER_FLAGS_EOS:0};
+            oh_decode_on_output(&f.dec,slot,&f.frames[slot],&f.ref);
+            assert(oh_decode_receive_frame(&f.av,&frame)==(i==240?AVERROR_EOF:0));
+            if(i<240)assert(frame.pts==10+i);
+            assert(!f.ctx.retry_pending);
+        }
+        assert(atomic_load(&normal_pushes)==1&&atomic_load(&eos_pushes)==1&&atomic_load(&zero_pushes)==0);
+        assert(atomic_load(&packet_fetches)==2 && atomic_load(&output_eos)==1);
+        assert(f.ctx.retry_output==233 && f.ctx.retry_input==0);
+        assert(f.ctx.wait_total_us<2000000 && f.ctx.wait_calls==233);
+        puts("PASS cooperative receive yields to same-thread owner: all 240 frames and native EOS");
+    } else if(!strcmp(argv[1],"async-retry-status")){
+        f.ctx.async_receive=1;AVFrame frame;
+        atomic_store(&packet_cursor,-1);
+        assert(oh_decode_receive_frame(&f.av,&frame)==AVERROR(EAGAIN) && !f.ctx.retry_pending);
+        atomic_store(&packet_cursor,0);
+        assert(oh_decode_receive_frame(&f.av,&frame)==AVERROR(EAGAIN) && f.ctx.retry_pending);
+        assert(f.ctx.pkt.size==sizeof(packet_data) && atomic_load(&normal_pushes)==0);
+        inputs(&f,1);
+        assert(oh_decode_receive_frame(&f.av,&frame)==AVERROR(EAGAIN) && f.ctx.retry_pending && f.ctx.input_eof);
+        assert(atomic_load(&normal_pushes)==1 && atomic_load(&eos_pushes)==0);
+        inputs(&f,1);
+        assert(oh_decode_receive_frame(&f.av,&frame)==AVERROR(EAGAIN) && f.ctx.eof_sent);
+        assert(atomic_load(&eos_pushes)==1 && atomic_load(&zero_pushes)==0);
+        emit(&f,0,AVCODEC_BUFFER_FLAGS_EOS);
+        assert(oh_decode_receive_frame(&f.av,&frame)==AVERROR_EOF && !f.ctx.retry_pending);
+        puts("PASS demux EAGAIN versus hardware input/output retry; no repeated NULL/EOS");
+    } else if(!strcmp(argv[1],"async-timeout")){
+        f.ctx.async_receive=1;inputs(&f,4);AVFrame frame;
+        int64_t start=p27_monotonic_us();int ret;unsigned retries=0;
+        while((ret=oh_decode_receive_frame(&f.av,&frame))==AVERROR(EAGAIN)){
+            assert(f.ctx.retry_pending);retries++;
+        }
+        assert(ret==AVERROR(ETIMEDOUT));
+        assert(p27_monotonic_us()-start>=4900000 && retries>100);
+        assert(f.ctx.drain_remaining_us==0 && f.ctx.wait_total_us>=4900000);
+        assert(oh_decode_receive_frame(&f.av,&frame)==AVERROR(ETIMEDOUT) && !f.ctx.retry_pending);
+        assert(atomic_load(&eos_pushes)==1 && atomic_load(&zero_pushes)==0);
+        puts("PASS cooperative retries preserve 5-second active wait budget and explicit timeout");
+    } else if(!strcmp(argv[1],"async-feed-timeout")){
+        f.ctx.async_receive=1;AVFrame frame;
+        int64_t start=p27_monotonic_us();int ret;unsigned retries=0;
+        while((ret=oh_decode_receive_frame(&f.av,&frame))==AVERROR(EAGAIN)){
+            assert(f.ctx.retry_pending);retries++;
+        }
+        assert(ret==AVERROR(ETIMEDOUT) && !f.ctx.retry_pending);
+        assert(p27_monotonic_us()-start>=4900000 && retries>100);
+        assert(f.ctx.feed_remaining_us==0 && !f.ctx.input_eof && !f.ctx.eof_sent);
+        assert(f.ctx.pkt.size==sizeof(packet_data));
+        assert(atomic_load(&packet_fetches)==1 && atomic_load(&normal_pushes)==0 && atomic_load(&eos_pushes)==0);
+        assert(oh_decode_receive_frame(&f.av,&frame)==AVERROR(ETIMEDOUT));
+        puts("PASS retained ordinary packet hardware no-progress timeout, no false demux or EOS");
+    } else if(!strcmp(argv[1],"async-flush")){
+        f.ctx.async_receive=1;inputs(&f,4);AVFrame frame;
+        assert(oh_decode_receive_frame(&f.av,&frame)==AVERROR(EAGAIN) && f.ctx.retry_pending);
+        oh_decode_flush(&f.av);
+        assert(!f.ctx.retry_pending && !f.ctx.input_eof && !f.ctx.eof_sent && !f.ctx.drain_remaining_us);
+        assert(!f.ctx.wait_calls && !f.ctx.retry_output && f.ctx.async_receive==1);
+        inputs(&f,4);
+        assert(oh_decode_receive_frame(&f.av,&frame)==AVERROR(EAGAIN));
+        emit(&f,0,AVCODEC_BUFFER_FLAGS_EOS);
+        assert(oh_decode_receive_frame(&f.av,&frame)==AVERROR_EOF);
+        assert(atomic_load(&eos_pushes)==2 && atomic_load(&zero_pushes)==0);
+        puts("PASS cooperative generation reset clears retries and restores fresh EOS");
+#endif
     } else { assert(0); }
     teardown(&f);return 0;
 }

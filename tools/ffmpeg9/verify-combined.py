@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from combined import EIGHT, PLAN, ARCHIVES, runtime_elf, audit_mpv_pc, audit_host_recovery_header
-from build import audit_elf, audit_pkgconfig, check, inventory
+from build import audit_elf, audit_pkgconfig, check, inventory, audit_cooperative_codec
 from port import check_sha, LOCK
 
 
@@ -31,6 +31,11 @@ def verify(root, pinned, producer, ndk):
     physical = {p.name for p in (root / "lib").iterdir() if p.is_file() and ".so" in p.name}
     check(physical == EIGHT, "unexpected other runtime library")
     audit_pkgconfig(root)
+    audit_cooperative_codec(root)
+    mpv = (root / 'lib/libmpv.so').read_bytes()
+    for marker in (b'OHCodec asynchronous retry scheduler enabled', b'DV_PAIR reason=', b'DV_RENDER reason=', b'vidall-dovi-reshape', b'vidall-dovi-fel-nlq'):
+        check(marker in mpv, f'missing compiled mpv candidate marker {marker!r}')
+    print('verified compiled cooperative scheduler and DV observation markers (not runtime)')
     audit_mpv_pc(root)
     check(meta['hostRecovery'] == audit_host_recovery_header(ndk, root), "preserve-host public ABI manifest differs")
     baseline = json.loads((root / 'evidence/historical-host-recovery-static-validation.json').read_text())['api']['publicSymbols']

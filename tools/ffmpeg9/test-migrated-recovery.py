@@ -37,7 +37,7 @@ def run(work, root):
     print("migrated ohdec.c SHA256:", binding["sources"][0]["sha256"], flush=True)
     harness = (TEST / "harness.c").read_text()
     harness = harness.replace("#include <stdint.h>", "#include <stdint.h>\n#include <stddef.h>")
-    harness = harness.replace("    bool eof_sent;", "    bool input_eof;\n    bool eof_sent;\n    int drain_error;\n    int64_t drain_remaining_us;")
+    harness = harness.replace("    bool eof_sent;", "    bool input_eof;\n    bool eof_sent;\n    int drain_error;\n    int64_t drain_remaining_us;\n    int async_receive, retry_pending;\n    int64_t feed_remaining_us;\n    bool drain_error_reported;\n    uint64_t wait_calls, wait_total_us, wait_max_us;\n    uint64_t retry_input, retry_output, output_wakes;")
     # Use the exact ref layout and reservation helpers, including the registry.
     start = "typedef struct OHCodecDecRef"
     end = "typedef struct OHCodecDecContext"

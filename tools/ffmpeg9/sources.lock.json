@@ -55,5 +55,10 @@
     "waitSliceUs": 100000,
     "totalActiveWaitUs": 5000000,
     "testScope": "actual source functions with mocked native callbacks; not device causality"
+  },
+  "cooperativeReceive": {
+    "preFixOHDecSHA256": "4a4075dd60c1a59eca6f45104fa91ff4f630d21463f82b3a1a776459a960ec2c",
+    "editFile": "cooperative-receive-edits.json",
+    "protocol": "ohcodec_async_receive v1; ohcodec_retry_pending readonly; verified consumer scheduler required"
   }
 }
