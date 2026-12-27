@@ -144,6 +144,10 @@ def apply_port(source):
     recover_ohdec(source)
     for operation in json.loads((HERE / "manual-edits.json").read_text()):
         replace(checked_path(source, operation["path"]), operation["before"], operation["after"])
+    # Bind the exact previously built OHCodec implementation before the EOS fix.
+    check_sha(source / "libavcodec/ohdec.c", LOCK["eosDrain"]["preFixOHDecSHA256"])
+    for operation in json.loads((HERE / LOCK["eosDrain"]["editFile"]).read_text()):
+        replace(checked_path(source, operation["path"]), operation["before"], operation["after"])
     for library, version in LOCK["abi"].items():
         defs = (source / library / "version.h").read_text()
         major = source / library / "version_major.h"

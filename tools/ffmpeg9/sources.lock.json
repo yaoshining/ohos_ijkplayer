@@ -48,5 +48,12 @@
     "phase30DiagnosticHeaderSHA256": "fa756a28088bba6e1d8ed6308fa6c23dd7998d3309b9238e7ac7fb0b5901723a"
   },
   "targetAbi": "arm64-v8a",
-  "formalArtifactAllowed": false
+  "formalArtifactAllowed": false,
+  "eosDrain": {
+    "preFixOHDecSHA256": "a119940d4899bedcbc0fe2307d573252e74caed1cb4e0e2cb997cfc30e20000a",
+    "editFile": "eos-drain-edits.json",
+    "waitSliceUs": 100000,
+    "totalActiveWaitUs": 5000000,
+    "testScope": "actual source functions with mocked native callbacks; not device causality"
+  }
 }

@@ -273,7 +273,7 @@ def build(args):
     evidence.mkdir()
     for name in ("source-inventory.json", "tls-inputs.json", "commands.json"):
         shutil.copyfile(out / name, evidence / name)
-    for name in ("sources.lock.json", "manual-edits.json", "port.py", "build.py"):
+    for name in ("sources.lock.json", "manual-edits.json", "eos-drain-edits.json", "port.py", "build.py"):
         shutil.copyfile(HERE / name, evidence / name)
     for name in ("config.h", "config_components.h", "libavcodec/bsf_list.c",
                  "libavformat/protocol_list.c"):

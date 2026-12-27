@@ -1,0 +1,252 @@
+/* Platform-double regression: compile exact migrated ohdec.c functions.
+ * No device/HW decoding claim: callbacks, packets and native API are mocks.
+ */
+#define _POSIX_C_SOURCE 200809L
+#include <assert.h>
+#include <errno.h>
+#include <pthread.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <inttypes.h>
+
+#define AVERROR(e) (-(e))
+#define AVERROR_EOF (-541478725)
+#define AVERROR_EXIT (-1414092869)
+#define AVERROR_EXTERNAL (-101)
+#define AV_NOPTS_VALUE INT64_MIN
+#define AV_TIME_BASE_Q 1
+#define AV_PKT_FLAG_KEY 1
+#define AVCODEC_BUFFER_FLAGS_EOS 1
+#define AVCODEC_BUFFER_FLAGS_SYNC_FRAME 2
+#define AV_ERR_OK 0
+#define AV_ERR_INVALID_VAL 8
+#define AV_ERR_UNKNOWN 9
+#define AV_ERR_NO_MEMORY 12
+#define FFMIN(a,b) ((a)<(b)?(a):(b))
+#define av_log(...) ((void)0)
+typedef pthread_mutex_t AVMutex;
+typedef pthread_cond_t AVCond;
+#define ff_mutex_lock pthread_mutex_lock
+#define ff_mutex_unlock pthread_mutex_unlock
+#define ff_cond_signal pthread_cond_signal
+#define ff_cond_broadcast pthread_cond_broadcast
+#define ff_cond_wait pthread_cond_wait
+#define ff_cond_timedwait pthread_cond_timedwait
+
+typedef int OH_AVErrCode;
+typedef struct { int size, offset; int64_t pts; unsigned flags; } OH_AVCodecBufferAttr;
+typedef struct { OH_AVCodecBufferAttr attr; uint8_t data[256]; } OH_AVBuffer;
+typedef struct { OH_AVBuffer input[16]; } OH_AVCodec;
+typedef struct { uint32_t index; OH_AVBuffer *buffer; uint64_t generation; } OHCodecDecQueueItem;
+typedef struct { OHCodecDecQueueItem item[64]; unsigned head, count; } AVFifo;
+static int av_fifo_read(AVFifo *fifo, OHCodecDecQueueItem *item, int count) {
+    assert(count == 1); if (!fifo->count) return -1;
+    *item = fifo->item[fifo->head++ % 64]; fifo->count--; return 0;
+}
+static int av_fifo_write(AVFifo *fifo, OHCodecDecQueueItem *item, int count) {
+    assert(count == 1); if (fifo->count == 64) return -1;
+    fifo->item[(fifo->head + fifo->count++) % 64] = *item; return 0;
+}
+static void av_fifo_reset2(AVFifo *fifo) { fifo->head = fifo->count = 0; }
+typedef struct { uint8_t *data; int size, flags; int64_t pts; } AVPacket;
+typedef struct { int64_t pts; } AVFrame;
+static void av_frame_unref(AVFrame *frame) { frame->pts=0; }
+typedef struct AVCodecContext AVCodecContext;
+typedef struct { void *data; } AVBufferRef;
+typedef struct OHCodecDecRef {
+    pthread_mutex_t gate; pthread_cond_t gate_cond;
+    bool gate_initialized, detached, paused;
+    unsigned active;
+    atomic_uint_fast64_t generation;
+    AVCodecContext *attached;
+} OHCodecDecRef;
+typedef struct OHCodecDecContext {
+    OH_AVCodec *dec; AVBufferRef *dec_ref;
+    AVMutex input_mutex, output_mutex;
+    AVCond input_cond, output_cond;
+    AVFifo *input_queue, *output_queue;
+    AVPacket pkt;
+    int hdr, dovi_ctx;
+    int decode_status;
+    bool input_eof, eof_sent, locks_initialized, queues_initialized;
+    int drain_error; int64_t drain_remaining_us;
+} OHCodecDecContext;
+struct AVCodecContext { OHCodecDecContext *priv_data; int pkt_timebase; };
+static atomic_int packet_fetches, normal_pushes, eos_pushes, zero_pushes, output_eos;
+static atomic_int packet_cursor;
+static atomic_bool platform_eos;
+static uint8_t packet_data[8] = {1,2,3,4,5,6,7,8};
+
+static int ff_oh_err_to_ff_err(OH_AVErrCode err) { return err == AV_ERR_OK ? 0 : AVERROR(EINVAL); }
+static int64_t p27_monotonic_us(void) {
+    struct timespec t; assert(clock_gettime(CLOCK_MONOTONIC, &t) == 0);
+    return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
+}
+static void sleep_ms(unsigned ms) {
+    struct timespec t = {ms / 1000, (ms % 1000) * 1000000L};
+    while (nanosleep(&t, &t) < 0) assert(errno == EINTR);
+}
+static void av_packet_unref(AVPacket *pkt) { memset(pkt,0,sizeof(*pkt)); }
+static int64_t av_rescale_q(int64_t value, int a, int b) { (void)a; (void)b; return value; }
+static void ff_oh_hdr_commit(void *hdr) { (void)hdr; }
+static void ff_oh_hdr_finish(void *hdr) { (void)hdr; }
+static void ff_oh_hdr_reset(void *hdr) { (void)hdr; }
+static void ff_dovi_ctx_flush(void *ctx) { (void)ctx; }
+static void oh_decode_clear_dovi(OHCodecDecContext *s) { (void)s; }
+static int ff_oh_hdr_prepare(void *hdr, AVCodecContext *a, const uint8_t *d, int n, int64_t pts, uint64_t gen) {
+    (void)hdr;(void)a;(void)d;(void)n;(void)pts;(void)gen;return 0;
+}
+static int oh_decode_parse_dovi(AVCodecContext *a, const AVPacket *pkt) { (void)a;(void)pkt;return 0; }
+static int ff_decode_get_packet(AVCodecContext *a, AVPacket *pkt) {
+    (void)a; atomic_fetch_add(&packet_fetches,1);
+    if (atomic_fetch_add(&packet_cursor,1) == 0) {
+        *pkt = (AVPacket){packet_data, sizeof(packet_data), AV_PKT_FLAG_KEY, 100}; return 0;
+    }
+    // Give the old test an addressable zero-length payload so the regression
+    // isolates the illegal ordinary submission rather than memcpy(NULL,0).
+    av_packet_unref(pkt); pkt->data=packet_data; return AVERROR_EOF;
+}
+static OH_AVErrCode OH_AVBuffer_SetBufferAttr(OH_AVBuffer *b, OH_AVCodecBufferAttr *a) { b->attr=*a;return 0; }
+static uint8_t *OH_AVBuffer_GetAddr(OH_AVBuffer *b) { return b->data; }
+static int32_t OH_AVBuffer_GetCapacity(OH_AVBuffer *b) { return sizeof(b->data); }
+static OH_AVErrCode OH_VideoDecoder_PushInputBuffer(OH_AVCodec *d, uint32_t index) {
+    assert(index<16);
+    OH_AVCodecBufferAttr a=d->input[index].attr;
+    if (a.flags & AVCODEC_BUFFER_FLAGS_EOS) {
+        assert(a.size==0);
+        if (atomic_exchange(&platform_eos,true)) return AV_ERR_INVALID_VAL;
+        atomic_fetch_add(&eos_pushes,1); return 0;
+    }
+    if (!a.size) { atomic_fetch_add(&zero_pushes,1); return AV_ERR_INVALID_VAL; }
+    if (atomic_load(&platform_eos)) return AV_ERR_INVALID_VAL;
+    atomic_fetch_add(&normal_pushes,1);return 0;
+}
+static OH_AVErrCode OH_VideoDecoder_Flush(OH_AVCodec *d) {
+    (void)d;atomic_store(&platform_eos,false);atomic_store(&packet_cursor,0);return 0;
+}
+static OH_AVErrCode OH_VideoDecoder_Start(OH_AVCodec *d) { (void)d;return 0; }
+static int oh_decode_output_frame(AVCodecContext *a, AVFrame *frame, OHCodecDecQueueItem *output) {
+    (void)a;
+    if (output->buffer->attr.flags & AVCODEC_BUFFER_FLAGS_EOS) {
+        atomic_fetch_add(&output_eos,1);return AVERROR_EOF;
+    }
+    frame->pts=output->buffer->attr.pts;return 0;
+}
+#include "actual-ohdec.inc"
+
+struct fixture {
+    OH_AVCodec dec; OHCodecDecContext ctx; OHCodecDecRef ref; AVCodecContext av;
+    AVBufferRef buffer; AVFifo input, output; OH_AVBuffer frames[4];
+};
+static void setup(struct fixture *f) {
+    memset(f,0,sizeof(*f));
+    f->buffer.data=&f->ref; f->ctx.dec_ref=&f->buffer;
+    f->ctx.dec=&f->dec; f->ctx.input_queue=&f->input; f->ctx.output_queue=&f->output;
+    f->ctx.locks_initialized=f->ctx.queues_initialized=true;
+    f->av.priv_data=&f->ctx;f->av.pkt_timebase=1;
+    f->ref.attached=&f->av;f->ref.gate_initialized=true;
+    atomic_init(&f->ref.generation,1);
+    assert(!pthread_mutex_init(&f->ref.gate,NULL)); assert(!pthread_cond_init(&f->ref.gate_cond,NULL));
+    assert(!pthread_mutex_init(&f->ctx.input_mutex,NULL));assert(!pthread_cond_init(&f->ctx.input_cond,NULL));
+    assert(!pthread_mutex_init(&f->ctx.output_mutex,NULL));assert(!pthread_cond_init(&f->ctx.output_cond,NULL));
+    atomic_store(&packet_fetches,0);atomic_store(&normal_pushes,0);atomic_store(&eos_pushes,0);
+    atomic_store(&zero_pushes,0);atomic_store(&output_eos,0);atomic_store(&packet_cursor,0);atomic_store(&platform_eos,false);
+}
+static void teardown(struct fixture *f) {
+    assert(f->ref.active==0);
+    pthread_cond_destroy(&f->ctx.output_cond);pthread_mutex_destroy(&f->ctx.output_mutex);
+    pthread_cond_destroy(&f->ctx.input_cond);pthread_mutex_destroy(&f->ctx.input_mutex);
+    pthread_cond_destroy(&f->ref.gate_cond);pthread_mutex_destroy(&f->ref.gate);
+}
+static void inputs(struct fixture *f, unsigned n) {
+    for(unsigned i=0;i<n;i++)oh_decode_on_need_input(&f->dec,i,&f->dec.input[i],&f->ref);
+}
+static void wait_eos(int count) {
+    for (int i=0;i<1000&&atomic_load(&eos_pushes)<count;i++)sleep_ms(1);
+    assert(atomic_load(&eos_pushes)==count);
+}
+struct async_case { struct fixture *f; bool delayed_input; int epoch; bool early_output; };
+static void *frames(void *arg) {
+    struct async_case *c=arg;struct fixture *f=c->f;
+    if(c->early_output){
+        // A full output pool may be what prevents the final input index.
+        sleep_ms(130);f->frames[0].attr=(OH_AVCodecBufferAttr){.pts=10};
+        oh_decode_on_output(&f->dec,0,&f->frames[0],&f->ref);
+        sleep_ms(150);oh_decode_on_need_input(&f->dec,8,&f->dec.input[8],&f->ref);
+    } else if(c->delayed_input){sleep_ms(180);oh_decode_on_need_input(&f->dec,8,&f->dec.input[8],&f->ref);}
+    wait_eos(c->epoch);
+    // More input callbacks including a potentially stale backlog after EOS.
+    for(unsigned i=9;i<12;i++)oh_decode_on_need_input(&f->dec,i,&f->dec.input[i],&f->ref);
+    sleep_ms(180);
+    for(unsigned i=c->early_output?1:0;i<4;i++){
+        f->frames[i].attr=(OH_AVCodecBufferAttr){.pts=(int64_t)i+10,.flags=i==3?AVCODEC_BUFFER_FLAGS_EOS:0};
+        oh_decode_on_output(&f->dec,i,&f->frames[i],&f->ref);
+        if(i<3)sleep_ms(130);
+    }
+    return NULL;
+}
+static void valid_epoch(struct fixture *f, bool delayed_input, int epoch, bool early_output) {
+    inputs(f,(delayed_input||early_output)?1:4);
+    pthread_t thread;struct async_case c={f,delayed_input,epoch,early_output};assert(!pthread_create(&thread,NULL,frames,&c));
+    AVFrame frame;
+    for(int i=0;i<3;i++){assert(oh_decode_receive_frame(&f->av,&frame)==0);assert(frame.pts==i+10);}
+    assert(oh_decode_receive_frame(&f->av,&frame)==AVERROR_EOF);
+    assert(!pthread_join(thread,NULL));
+    assert(atomic_load(&normal_pushes)==epoch && atomic_load(&eos_pushes)==epoch);
+    assert(atomic_load(&packet_fetches)==epoch*2 && atomic_load(&zero_pushes)==0 && atomic_load(&output_eos)==epoch);
+#ifndef OLD_SOURCE
+    OHCodecDecQueueItem item={15,&f->dec.input[15],atomic_load(&f->ref.generation)};
+    assert(oh_decode_send_pkt(&f->av,&item)==AVERROR(EINVAL));
+    assert(atomic_load(&zero_pushes)==0);
+    assert(f->input.count==0);
+#endif
+}
+static void *fault(void *arg) {
+    struct fixture *f=arg;wait_eos(1);sleep_ms(180);oh_decode_report_error(&f->ctx,AV_ERR_INVALID_VAL);return NULL;
+}
+static void *flush(void *arg) {
+    struct fixture *f=arg;wait_eos(1);sleep_ms(180);oh_decode_flush(&f->av);return NULL;
+}
+int main(int argc,char **argv) {
+    assert(argc==2);struct fixture f;setup(&f);
+    if(!strcmp(argv[1],"old-repro")){
+        inputs(&f,4);
+        // Deliberately withhold output >100ms, leaving an input callback queued.
+        AVFrame frame;
+        assert(oh_decode_receive_frame(&f.av,&frame)==AVERROR(EINVAL));
+        assert(atomic_load(&normal_pushes)==1&&atomic_load(&eos_pushes)==1&&atomic_load(&zero_pushes)==1);
+        assert(atomic_load(&packet_fetches)>2);
+        puts("OLD reproduced: post-EOS empty ordinary input pushed after 100ms");
+    } else if(!strcmp(argv[1],"drain")){
+        valid_epoch(&f,false,1,false);puts("PASS delayed 3 frames/EOS with accumulated input callbacks");
+    } else if(!strcmp(argv[1],"delayed-input")){
+        valid_epoch(&f,true,1,false);puts("PASS EOF input callback delay >100ms without EAGAIN");
+    } else if(!strcmp(argv[1],"pre-eos-output")){
+        valid_epoch(&f,true,1,true);puts("PASS output before final input callback can drain without EAGAIN");
+    } else if(!strcmp(argv[1],"timeout")){
+        inputs(&f,4);AVFrame frame;int64_t started=p27_monotonic_us();
+        assert(oh_decode_receive_frame(&f.av,&frame)==AVERROR(ETIMEDOUT));
+        int64_t elapsed=p27_monotonic_us()-started;
+        assert(elapsed>=4900000 && elapsed<8000000);
+        assert(oh_decode_receive_frame(&f.av,&frame)==AVERROR(ETIMEDOUT));
+        assert(atomic_load(&eos_pushes)==1&&atomic_load(&zero_pushes)==0);
+        puts("PASS bounded total drain timeout is explicit error, never fake EOF/EAGAIN");
+    } else if(!strcmp(argv[1],"fault")){
+        inputs(&f,4);pthread_t t;assert(!pthread_create(&t,NULL,fault,&f));AVFrame frame;
+        assert(oh_decode_receive_frame(&f.av,&frame)==AVERROR(EINVAL));assert(!pthread_join(t,NULL));
+        assert(atomic_load(&eos_pushes)==1&&atomic_load(&zero_pushes)==0);puts("PASS platform fault wakes drain");
+    } else if(!strcmp(argv[1],"flush")){
+        inputs(&f,4);pthread_t t;assert(!pthread_create(&t,NULL,flush,&f));AVFrame frame;
+        assert(oh_decode_receive_frame(&f.av,&frame)==AVERROR_EXIT);assert(!pthread_join(t,NULL));
+        assert(!f.ctx.eof_sent&&!f.ctx.input_eof&&!f.ctx.drain_error&&f.ctx.drain_remaining_us==0);
+        // Prior epoch submitted data + EOS but no output; reset counters for new epoch.
+        atomic_store(&packet_fetches,0);atomic_store(&normal_pushes,0);atomic_store(&eos_pushes,0);
+        valid_epoch(&f,false,1,false);puts("PASS flush cancels in-flight drain and restarts fresh epoch");
+    } else { assert(0); }
+    teardown(&f);return 0;
+}

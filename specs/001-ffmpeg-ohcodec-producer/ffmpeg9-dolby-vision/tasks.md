@@ -17,3 +17,7 @@
 - [ ] A06g 固定 B 72701c0 实际完整 host recovery 源补丁（包含旧 terminal、代际/音频、故障归属与新候选 Pause），目标 ARM64 ABI v2 header/layout/six signatures、历史 64 public dynamic exports、新八库重新下载复验；真机 preserve-host 重测之后才能继续 P5/FEL。
 - [ ] A07 三仓联合 RPU/FEL 图像 A/B、HDR 回退、Matroska/MP4/SMB/HTTPS、关闭/seek 和 SDR/HDR 长播设备验证。
 - [ ] A08 真实检查结果、PR 审查和用户授权后正式交付。禁止在本开发分支自动 merge/release。
+
+- [x] A06g preserve-host 八库真实编译/下载/64 ABI 通过（52097581927 artifact 17971674123）；TV P5/P8.1/SDR 已通过 C 轮，P7 FEL 短样片无交互停滞仍存在。
+- [ ] A06h 精确旧 ohdec SHA a119940d... EOS 路径：100ms 输出超时后仍取 packet/input，可能把 post-EOS 空包当普通提交。加入总有界 output-only drain、EOF input 延迟与 generation/cancel/fault 界限，旧源 red/new mock regression；尚未证明这是 P7 真机停滞的唯一因果。
+- [ ] A06i 锁定 B 4bf434b 的 pair/actual renderer observation；真实新联合八库 target/ABI及下载验证，C 10秒 MEL/FEL 匿名日志对照。

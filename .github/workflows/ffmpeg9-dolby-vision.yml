@@ -41,6 +41,8 @@ jobs:
           make -j"$(nproc)" libavcodec/libavcodec.a libavutil/libavutil.a
           cc -Wall -Wextra -I. -I"$RUNNER_TEMP/ffmpeg9-src" "$GITHUB_WORKSPACE/tools/ffmpeg9/dovi-split-smoke.c" libavcodec/libavcodec.a libavutil/libavutil.a -lm -pthread -ldl -o dovi-split-smoke
           ./dovi-split-smoke
+      - name: EOF 前后真实 OHCodec 源函数延迟回调与取消回归（平台 doubles）
+        run: python3 -B tools/ffmpeg9/test-eos-drain.py --source "$RUNNER_TEMP/ffmpeg9-src"
       - name: 新源码精确生命周期与部分初始化 ASan/UBSan 验证
         run: python3 -B tools/ffmpeg9/test-migrated-recovery.py --source "$RUNNER_TEMP/ffmpeg9-src"
       - name: 旧构建恢复用例独立回归（不替代新目标验证）

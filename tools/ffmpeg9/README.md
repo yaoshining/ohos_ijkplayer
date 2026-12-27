@@ -42,3 +42,7 @@ CI 固定 checkout PR head SHA（不使用临时 merge SHA），SDK 上载后再
 ### Preserve-host ABI v2（TV 首测发现的阻塞）
 
 旧候选 17966345250 的 MPV 缺宿主存活恢复的 6 个真实动态符号；尽管八库摘要及 ELF 通过，TV preserve-host 初始化正确拒绝，旧候选仅为构建证据。新候选固定 B 72701c0 的完整宿主恢复链并维护旧 source contract。公开头须来自实际编译的 common/host_recovery_api.h；ARM64 Clang 检查 ABI 0x00020000、fault record 布局/函数签名；实际 ELF 要求历史 64 公共符号（54 base + 10 extension，允许上游新增 public API、拒绝内部恢复 symbols 泄漏）、下载后复验，不允许降级或空壳实现。Manifest hostRecovery 的 `targetRuntimeVerified` 始终 false，直至独立设备验收。
+
+### OHCodec EOF drain 与 P7 观察候选
+
+旧 exact ohdec SHA `a119940d...` 可能在平台 EOS 后等输出100ms超时又取输入并提交空普通包。新独立 `eos-drain-edits.json` 先校验旧完整源，再维护真实 EOF / 成功 EOS 边界：EOF input 等待仍检查输出，EOS 后仅 output-only drain，无 EAGAIN 假进度与非法普通提交；5s 跨调用累计 monotonic active wait budget（不含暂停间隔），平台错误/代际改变立即返回，flush 重置。旧/新实际函数平台-double CI 覆盖 >100ms 回调、积压 input、多帧及 EOS、timeout/fault、flush fresh epoch。另锁定 B renderer pair/actual shader-dispatch 到 swapchain observation，仅用于真机证据，不代表 FEL 正确合成已验。
