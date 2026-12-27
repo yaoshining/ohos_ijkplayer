@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "mpv": {
+      "url": "https://github.com/mpv-player/mpv.git",
+      "version": "0.42.0",
+      "commit": "b0841e8c4d156b8403dc1876c4cbd9011eb583f3"
+    },
+    "libplacebo": {
+      "url": "https://github.com/haasn/libplacebo.git",
+      "version": "7.387.0",
+      "commit": "275f7dea27924cdd34ab2e6c20e448b6bc4fab65"
+    },
+    "submodules": [
+      {
+        "path": "3rdparty/Vulkan-Headers",
+        "url": "https://github.com/KhronosGroup/Vulkan-Headers.git",
+        "commit": "74d8a6cb930c68ef617b202c3ff3c59d919e086b"
+      },
+      {
+        "path": "3rdparty/fast_float",
+        "url": "https://github.com/fastfloat/fast_float.git",
+        "commit": "97b54ca9e75f5303507699d27c6b4f4efe4641a1"
+      },
+      {
+        "path": "3rdparty/glad",
+        "url": "https://github.com/Dav1dde/glad.git",
+        "commit": "73db193f853e2ee079bf3ca8a64aa2eaf6459043"
+      },
+      {
+        "path": "3rdparty/jinja",
+        "url": "https://github.com/pallets/jinja.git",
+        "commit": "15206881c006c79667fe5154fe80c01c65410679"
+      },
+      {
+        "path": "3rdparty/markupsafe",
+        "url": "https://github.com/pallets/markupsafe.git",
+        "commit": "297fc8e356e6836a62087949245d09a28e9f1b13"
+      },
+      {
+        "path": "demos/3rdparty/nuklear",
+        "url": "https://github.com/Immediate-Mode-UI/Nuklear.git",
+        "commit": "242f35efa067a46c595645eeda7b1771ea1f83b1"
+      }
+    ],
+    "patchRepo": {
+      "url": "https://github.com/yaoshining/VidAll_Player.git",
+      "commit": "32d3b146828fcc328733a59e9523bf3305584d48",
+      "patches": [
+        {
+          "path": "native/patches/dolby-vision-next/mpv-v0.42.0-ohos-initial.patch",
+          "gitBlob": "b47dfbbf52216d99ef097c631f90017de701a5fc",
+          "size": 80958,
+          "target": "mpv"
+        },
+        {
+          "path": "native/patches/dolby-vision-next/libplacebo-v7.387.0-ohos-external-yuv.patch",
+          "gitBlob": "f00344a3ad8fa0bd937493f823b45b4218d8bf29",
+          "size": 10996,
+          "target": "libplacebo"
+        },
+        {
+          "path": "native/patches/dolby-vision-next/mpv-v0.42.0-ohcodec-lifecycle.patch",
+          "gitBlob": "2e271ae6cc8c20bbea40cd49eae497b7fd9a71b5",
+          "size": 68813,
+          "target": "mpv"
+        }
+      ]
+    },
+    "phase18": {
+      "producerBaseline": "279aec9eb681bb8498f55237f70754eb7c3c1e87",
+      "sourceBundleSHA256": "f3f2770ff6383a385e336222955a8f0abe38809e788d53962e0d129c555d585c",
+      "targetOverlaySHA256": "ec2b6a744a1bfe8867c0fdbef92ad4f475b7ad08847a4dae84244abd3ed32591",
+      "hostNdkSHA256": "f06a2a8ae38a3cf01c583557f5a4bb1e6e3626df975599aa71f4a59e9af70ecc",
+      "libdovi": {
+        "version": "3.3.2",
+        "observedCommit": "b25558062e4a56973482ec70133bd7b891320e48"
+      },
+      "formalToolchainIdentity": false
+    },
+    "output": {
+      "id": "004-normal-core-ffmpeg9-dovi",
+      "formalArtifactAllowed": false,
+      "targetRuntimeVerified": false
+    }
+  }
+}

@@ -32,3 +32,9 @@ CI 固定 checkout PR head SHA（不使用临时 merge SHA），SDK 上载后再
 - 生成的 SDK 是六库开发候选：`formalArtifactAllowed=false`、`targetRuntimeVerified=false`。后续按同一 FFmpeg 9.1 ABI 重建 MPV + libc++，形成新八库 handoff；不得复用旧 MPV。候选未通过完整联合门禁前不得直接集成稳定版。
 
 [规格、计划和任务](../../specs/001-ffmpeg-ohcodec-producer/ffmpeg9-dolby-vision/spec.md)
+
+## 联合八库候选（独立 CI，非正式产物）
+
+`.github/workflows/ffmpeg9-combined.yml` 复用未修改的 Phase18 source/目标 overlay、Linux SDK 与 Rust 离线构建配方。从源码重新构建十静态依赖（含 libdovi 3.3.2），锁定 MPV 0.42 和 libplacebo 7.387 精确提交/子模块及 VidAll_Player 的三个源补丁。FFmpeg 9.1 与 MPV 使用同一个 Phase18 diagnostic SDK，不把公开 SDK 的六库与旧 MPV/旧 libc++ 拼接；libplacebo 静态链接、同 SDK 编译器实际选择的 libc++ 与锁中摘要核对。
+
+`combined.py` 实际构建和审计 8 个 SONAME，校验 terminal/opaque OHCodec、新 ABI 与十个静态链接输入；`verify-combined.py` 独立验证产物与下载后摘要。候选 ID `004-normal-core-ffmpeg9-dovi`，`formalArtifactAllowed=false`，与历史 004 隔离。真机、图像 A/B、正式工具链身份与完整许可证认证仍未完成。

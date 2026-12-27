@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""Strict verification of the combined diagnostic candidate, never formal release."""
+import argparse
+import json
+from pathlib import Path
+
+from combined import EIGHT, PLAN, runtime_elf
+from build import audit_elf, check, inventory
+from port import check_sha, LOCK
+
+
+def verify(root, pinned, producer, ndk):
+    manifest = root / "manifest.json"
+    check_sha(manifest, pinned)
+    meta = json.loads(manifest.read_text())
+    check(meta["schemaVersion"] == 1 and meta["producer"] == "ohos_ijkplayer" and
+          meta["producerCommit"] == producer and meta["targetAbi"] == "arm64-v8a", "identity differs")
+    check(meta["id"] == PLAN["output"]["id"] and meta["abi"] == LOCK["abi"], "wrong combined artifact ABI")
+    check(meta["source"]["ffmpegCommit"] == LOCK["upstream"]["commit"] and
+          meta["source"]["mpvCommit"] == PLAN["mpv"]["commit"] and
+          meta["source"]["libplaceboCommit"] == PLAN["libplacebo"]["commit"] and
+          meta["source"]["patchCommit"] == PLAN["patchRepo"]["commit"], "source binding differs")
+    check(meta["formalArtifactAllowed"] is False and meta["targetRuntimeVerified"] is False and
+          meta["diagnosticInjection"] is False and meta["historicalToolchainIdentityProven"] is False,
+          "candidate status differs")
+    check(not any(x.is_symlink() for x in root.rglob("*")), "untrusted symlink")
+    files = [row for row in inventory(root) if row["path"] != "manifest.json"]
+    check(files == meta["files"], "file digest mismatch")
+    libs = [row for row in files if row["path"] in {f"lib/{name}" for name in EIGHT}]
+    check(libs == meta["libraries"] and len(libs) == 8, "incomplete eight-library runtime")
+    physical = {p.name for p in (root / "lib").iterdir() if p.is_file() and ".so" in p.name}
+    check(physical == EIGHT, "unexpected other runtime library")
+    check(runtime_elf(ndk, root) == json.loads((root / "evidence/COMBINED-ELF-REPORT.json").read_text()),
+          "combined ELF evidence differs")
+    check(audit_elf(ndk, root) == json.loads((root / "evidence/ELF-REPORT.json").read_text()),
+          "FFmpeg ELF evidence differs")
+    print(json.dumps({k: meta[k] for k in ("id", "producerCommit", "targetAbi", "source", "libraries",
+                                         "formalArtifactAllowed", "targetRuntimeVerified")}, indent=2))
+    print("verified downloaded combined SDK", pinned)
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--sdk", type=Path, required=True)
+    p.add_argument("--manifest-sha256", required=True)
+    p.add_argument("--producer-commit", required=True)
+    p.add_argument("--ndk", type=Path, required=True)
+    a = p.parse_args()
+    verify(a.sdk.resolve(), a.manifest_sha256, a.producer_commit, a.ndk.resolve())

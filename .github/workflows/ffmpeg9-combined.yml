@@ -1,0 +1,103 @@
+name: FFmpeg 9.1 + MPV 0.42 OHOS 联合候选
+on:
+  pull_request:
+    paths:
+      - 'tools/ffmpeg9/combined*'
+      - 'tools/ffmpeg9/verify-combined.py'
+      - '.github/workflows/ffmpeg9-combined.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONNOUSERSITE: '1'
+  FFMPEG_COMMIT: 74e4393595cf2b5857f0da925c4e0dd74ea306e5
+jobs:
+  build-combined-arm64:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 校验未改写历史 Phase18 源码与工具输入
+        run: |
+          set -euo pipefail
+          git diff --exit-code 279aec9eb681bb8498f55237f70754eb7c3c1e87 -- tools/phase18
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config autoconf automake libtool gettext bison flex nasm xz-utils curl cmake ninja-build patch texinfo
+          python3 -B -m py_compile tools/ffmpeg9/combined.py tools/ffmpeg9/verify-combined.py
+      - name: Phase18 固定 host 工具
+        run: python3 -B tools/phase18/host_setup.py
+      - name: Phase18 固定来源、目标 overlay 与离线 Rust 工具链
+        run: python3 -B tools/phase18/bootstrap.py
+      - name: 从源码重建八个 C/C++ 依赖（不使用历史二进制）
+        run: python3 -B out/phase18-ci/runtime/build_deps.py --run out/phase18-ci/runs/native-01 --jobs 4
+      - name: 从源码重建 shaderc 及传递依赖
+        run: python3 -B out/phase18-ci/runtime/build_shaderc.py out/phase18-ci/runs/shaderc-01
+      - name: 从源码重建 libdovi 并执行独立 Rust host tests
+        run: bash out/phase18-ci/runtime/build_dovi.sh "$PWD/out/phase18-ci/dovi-input" "$PWD/out/phase18-ci/runs/dovi-01" "$PWD/out/phase18-ci/sdk"
+      - name: 核对十静态库源码和真实编译输入
+        run: python3 -B out/phase18-ci/runtime/collect_dependencies.py
+      - name: 构建新 FFmpeg 六库和 MPV/libplacebo，统一目标 SDK
+        run: |
+          set -euo pipefail
+          git init --bare "$RUNNER_TEMP/ffmpeg9-git"
+          git -C "$RUNNER_TEMP/ffmpeg9-git" fetch --depth=1 https://github.com/FFmpeg/FFmpeg.git "$FFMPEG_COMMIT"
+          python3 -B tools/ffmpeg9/combined.py --phase18-root "$PWD/out/phase18-ci" --ffmpeg-git "$RUNNER_TEMP/ffmpeg9-git" --output "$RUNNER_TEMP/dv-combined" --jobs 4
+      - name: 验证并打包八库候选，不进入正式产物
+        id: combined
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/dv-combined/combined"
+          manifest=$(sha256sum "$root/manifest.json" | cut -d ' ' -f 1)
+          commit=$(git rev-parse HEAD)
+          python3 -B tools/ffmpeg9/verify-combined.py --sdk "$root" --manifest-sha256 "$manifest" --producer-commit "$commit" --ndk "$PWD/out/phase18-ci/sdk"
+          archive="$RUNNER_TEMP/004-normal-core-ffmpeg9-dovi-candidate.tar.gz"
+          tar -C "$root" -czf "$archive" .
+          sha256sum "$archive"
+          printf "manifest=%s\ncommit=%s\narchive=%s\n" "$manifest" "$commit" "$(sha256sum "$archive" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 004-normal-core-ffmpeg9-dovi-candidate
+          path: |
+            ${{ runner.temp }}/004-normal-core-ffmpeg9-dovi-candidate.tar.gz
+            ${{ runner.temp }}/dv-combined/combined/manifest.json
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/download-artifact@v4
+        with:
+          name: 004-normal-core-ffmpeg9-dovi-candidate
+          path: ${{ runner.temp }}/combined-download
+      - name: 重新下载候选并校验摘要/ABI/实际文件
+        env:
+          MANIFEST_SHA: ${{ steps.combined.outputs.manifest }}
+          PRODUCER_COMMIT: ${{ steps.combined.outputs.commit }}
+          ARCHIVE_SHA: ${{ steps.combined.outputs.archive }}
+        run: |
+          set -euo pipefail
+          archive=$(find "$RUNNER_TEMP/combined-download" -type f -name 004-normal-core-ffmpeg9-dovi-candidate.tar.gz)
+          test "$(printf "%s\n" "$archive" | wc -l)" = 1
+          test "$(sha256sum "$archive" | cut -d ' ' -f 1)" = "$ARCHIVE_SHA"
+          mkdir "$RUNNER_TEMP/combined-verified"
+          python3 -c 'import tarfile,sys; t=tarfile.open(sys.argv[1]); assert all(m.isfile() or m.isdir() for m in t.getmembers()); t.extractall(sys.argv[2],filter="data")' "$archive" "$RUNNER_TEMP/combined-verified"
+          python3 -B tools/ffmpeg9/verify-combined.py --sdk "$RUNNER_TEMP/combined-verified" --manifest-sha256 "$MANIFEST_SHA" --producer-commit "$PRODUCER_COMMIT" --ndk "$PWD/out/phase18-ci/sdk"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ffmpeg9-mpv42-combined-failure
+          path: |
+            out/phase18-ci/runs/*/logs/*.log
+            out/phase18-ci/platform-binding.json
+            ${{ runner.temp }}/dv-combined/*.log
+            ${{ runner.temp }}/dv-combined/ffmpeg/*.log
+            ${{ runner.temp }}/dv-combined/ffmpeg/build/ffbuild/config.log
+            ${{ runner.temp }}/dv-combined/*-build/meson-logs/meson-log.txt
+          if-no-files-found: ignore
+          retention-days: 14

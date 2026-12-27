@@ -3,9 +3,11 @@
 - [x] A01 对齐 9.1 精确提交与六库 ABI、现有 no-Samba 组合和 Player 依赖。
 - [x] A02 独立移植方案：准确匹配 Phase28/Phase30、9.1 parser、OHCodec 初始化、HDR SEI 顺序，保存新 ABI 生产入口。
 - [x] A03a 新源树 CI 从固定 n9.1 成功生成（run 52072017764 的固定上游并严格移植步骤）。
-- [ ] A03b host 原生 dovi_split BL/EL/RPU 四模式测试；首轮库编译成功但 Annex-B 合成测试体长度失败，修正封装并扩展 hvcC 对照，等待独立复检。
-- [ ] A04 独立 OpenHarmony ARM64 TLS/OHCodec SDK 编译、导出/导入与产物逐项哈希。
-- [ ] A05 新来源真实重复构建、重新执行新版实际 OHCodec 生命周期回归与 HDR metadata/AV3A 测试；旧设备记录不继承。
-- [ ] A06 B 线 MPV/libplacebo/FEL 移植后，producer 按新 ABI 编译、核对八库与完整 handoff。
+- [x] A03b host 原生 `dovi_split` Annex-B/hvcC 共 8 模式通过（52072446443、52073494916）。
+- [x] A04 独立 OpenHarmony ARM64 TLS/OHCodec 诊断 SDK 实际编译、ELF 与哈希通过（52072446443；旧流程 merge SHA 是诊断，不作为稳定输入）。
+- [x] A05a 新源 exact OHCodec 切片 ASan/UBSan 生命周期和部分 pthread 初始化测试通过（52073494916 host job 161013439539）。
+- [ ] A05b head checkout 重复 ARM64 与下载审计，HDR metadata/AV3A 真机；旧设备记录不继承。
+- [x] A06a 联合入口固定 MPV 0.42/libplacebo 7.387、B 32d3b14 源移植（B source check 52073859138）、未修改 Phase18 固定 source 与目标 overlay、从源码重建十静态依赖。
+- [ ] A06b 同一 SDK 中真实重新编译 FFmpeg/MPV、八库 ELF 和下载后 handoff；候选不是正式产物。
 - [ ] A07 三仓联合 RPU/FEL 图像 A/B、HDR 回退、Matroska/MP4/SMB/HTTPS、关闭/seek 和 SDR/HDR 长播设备验证。
 - [ ] A08 真实检查结果、PR 审查和用户授权后正式交付。禁止在本开发分支自动 merge/release。
