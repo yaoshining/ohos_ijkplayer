@@ -45,7 +45,7 @@
     ],
     "patchRepo": {
       "url": "https://github.com/yaoshining/VidAll_Player.git",
-      "commit": "33e6c4217c3360aabab1e21656c4b9866a80511e",
+      "commit": "3a35b70d10a16c81ab0f1b19146d0200e2d3f4b5",
       "patches": [
         {
           "path": "native/patches/dolby-vision-next/mpv-v0.42.0-ohos-initial.patch",
@@ -109,8 +109,8 @@
         },
         {
           "path": "native/patches/dolby-vision-next/libplacebo-v7.387.0-perf-segments.patch",
-          "gitBlob": "c5815364385c46a96a0a092bc2224c87e1d2199c",
-          "size": 14091,
+          "gitBlob": "9b19e2c8b96dce525db3333dc6bb0ab517712338",
+          "size": 14240,
           "target": "libplacebo"
         },
         {
