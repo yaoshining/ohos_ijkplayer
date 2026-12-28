@@ -45,7 +45,7 @@
     ],
     "patchRepo": {
       "url": "https://github.com/yaoshining/VidAll_Player.git",
-      "commit": "2a439a23fc38ee823e69171662d94df6695fed22",
+      "commit": "1f85c87dabc7e60eccdde373faad2831ef59354a",
       "patches": [
         {
           "path": "native/patches/dolby-vision-next/mpv-v0.42.0-ohos-initial.patch",
@@ -139,8 +139,8 @@
         },
         {
           "path": "native/patches/dolby-vision-next/mpv-v0.42.0-hardware-output-observation.patch",
-          "gitBlob": "6a0eb94e8e1680d6d5675a860496968967b63f67",
-          "size": 28957,
+          "gitBlob": "0dc0c60080791b097d419d17b66f51eac5ef42af",
+          "size": 30308,
           "target": "mpv"
         }
       ]
