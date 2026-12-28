@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from combined import EIGHT, PLAN, ARCHIVES, runtime_elf, audit_mpv_pc, audit_host_recovery_header
+from combined import EIGHT, PLAN, ARCHIVES, runtime_elf, audit_mpv_pc, audit_host_recovery_header, audit_hw_output_header
 from build import audit_elf, audit_pkgconfig, check, inventory, audit_cooperative_codec
 from port import check_sha, LOCK
 
@@ -30,14 +30,26 @@ def verify(root, pinned, producer, ndk):
     check(libs == meta["libraries"] and len(libs) == 8, "incomplete eight-library runtime")
     physical = {p.name for p in (root / "lib").iterdir() if p.is_file() and ".so" in p.name}
     check(physical == EIGHT, "unexpected other runtime library")
+    packaged_lock = json.loads((root / "evidence/combined-sources.lock.json").read_text())
+    check(packaged_lock["source"] == PLAN, "packaged source lock differs")
+    source_binding = json.loads((root / "evidence/source-binding.json").read_text())
+    check(source_binding["lock"] == PLAN, "actual source binding differs")
+    patch_inventory = [{k: row[k] for k in ("path", "gitBlob", "size", "target")} for row in source_binding["patches"]]
+    check(patch_inventory == PLAN["patchRepo"]["patches"] and len(patch_inventory) == 16,
+          "actual ordered source patch inventory differs")
+    check(not any("chroma-interleave" in row["path"] for row in patch_inventory),
+          "unverified packed chroma source present")
     audit_pkgconfig(root)
     audit_cooperative_codec(root)
     mpv = (root / 'lib/libmpv.so').read_bytes()
     for marker in (b'OHCodec asynchronous retry scheduler enabled', b'OHCodec cooperative retry disabled (no confirmed P7 BL/EL pair)', b'OHCodec ordinary receive synchronous; cooperative EOF scheduler enabled', b'vidall-perf-observation', b'VIDALL_PERF_V1 stage=decoder-avframe', b'VIDALL_PERF_V1 stage=decoder-delivery', b'VIDALL_PERF_V1 stage=vo-drop-before-draw', b'VIDALL_PERF_V1 stage=gpu-valid-submit', b'VIDALL_PERF_V2 stage=vo-draw-segments', b'VIDALL_PERF_V2 stage=lp-vulkan', b'VIDALL_PERF_V2 stage=lp-cache', b'VIDALL_PERF_V2 stage=lp-gpu-samples', b'VIDALL_PERF_V3 stage=software-el-upload', b'scope=vo-lifetime gpu_upload_completion=unavailable', b'pool_released_handles=', b'pool_storage_estimate_bytes=', b'DV_PAIR reason=', b'DV_RENDER reason=', b'vidall-dovi-reshape', b'vidall-dovi-fel-nlq'):
         check(marker in mpv, f'missing compiled mpv candidate marker {marker!r}')
+    check(b'packed_frames=' not in mpv and b'packed_uploads=' not in mpv,
+          'unverified packed chroma markers in combined binary')
     print('verified compiled cooperative scheduler and DV observation markers (not runtime)')
     audit_mpv_pc(root)
     check(meta['hostRecovery'] == audit_host_recovery_header(ndk, root), "preserve-host public ABI manifest differs")
+    check(meta['hardwareOutputObservation'] == audit_hw_output_header(ndk, root), "hardware output observation ABI manifest differs")
     baseline = json.loads((root / 'evidence/historical-host-recovery-static-validation.json').read_text())['api']['publicSymbols']
     check(set(baseline) == set(PLAN['historicalHostABI']['publicSymbols']) and len(baseline) == 64,
           "historic public ABI evidence changed")
@@ -53,7 +65,7 @@ def verify(root, pinned, producer, ndk):
           "combined ELF evidence differs")
     check(audit_elf(ndk, root) == json.loads((root / "evidence/ELF-REPORT.json").read_text()),
           "FFmpeg ELF evidence differs")
-    print(json.dumps({k: meta[k] for k in ("id", "producerCommit", "targetAbi", "source", "libraries", "hostRecovery",
+    print(json.dumps({k: meta[k] for k in ("id", "producerCommit", "targetAbi", "source", "libraries", "hostRecovery", "hardwareOutputObservation",
                                          "formalArtifactAllowed", "targetRuntimeVerified")}, indent=2))
     print("verified downloaded combined SDK", pinned)
 

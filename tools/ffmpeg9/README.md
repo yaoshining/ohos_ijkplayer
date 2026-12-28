@@ -1,5 +1,7 @@
 # FFmpeg 9.1 OHOS / Dolby Vision 候选 SDK
 
+当前交付为下文 **Consolidated verified-source candidate**；各独立候选章节仅保留历史验证证据，不应作为当前 SDK 来源或二进制混装依据。
+
 此独立入口不改写 FFmpeg 8 基线、旧库/历史证据或生产安装。目标为 ARM64 真实新 ABI，延续正常核心的 no-Samba 配置：Player 自己处理 SMB，FFmpeg 保持 GnuTLS/HTTP/HLS 和兼容的 SMB 初始化符号。上游 `dovi_split` 能拆分 P7 NAL，不代表硬解增强层、RPU 色彩还原或原生 DV 输出已经验收。
 
 ## 开发
@@ -96,3 +98,21 @@ Measured Pad V3 baseline: MEL 237/240 after prior omission optimization; FEL 98/
 - B exact source `93312bb4fa23c572faefa72eec9e4e6f8c4776cc` / patch dee657b75ba4b27d836b8c91bf90f32e0c5b2813. Actual source preflight [52281022496/job161681077516](https://github.com/yaoshining/VidAll_Player/actions/runs/52281022496/job/161681077516) green, prior fourteen source patch blobs identical. 8-handle/16MiB bounds, exact owner/epoch/format guards and defensive duplicate handling verified.
 - A independent exact real offscreen semantic preflight [52279970118/job161677567820](https://github.com/yaoshining/ohos_ijkplayer/actions/runs/52279970118/job/161677567820), commit dbb1788b7e024147db3c01ab750007bd89f275ac. Real LP7.387 and three exact existing patches; Vulkan llvmpipe, 16 varying nonzero residual 3-plane EL inputs, actual pl_queue overlapping mixes, reset/purge and dimension changes; fresh versus independent bounded idle pool all 262,144 float channel values bit-identical, NLQ16/16, all 48 host callbacks observed, new textures 48→30 / reused18 despite 18 incompatible dimension transitions, no explicit wait until final readback. Stale no-reupload red mutant changed 38,952 channels, maxdiff 0.432193279. Prior MEL exact 16,384 channels/peak metadata and positive FEL control repeated. This proves LP reuse semantic pattern on software Vulkan, not actual target throughput or target-device equivalence.
 - Candidate actual ARM64 target build and independent downloaded file/ABI verification must retain all previous ABI and private diagnostic dynamic-symbol gates plus compiled V3 pool markers. Existing V2, MEL, V3 and hardware-output candidates remain unchanged; no target runtime, device installation, merge or formal release.
+
+
+## 独立真实硬件帧提交观察候选（不含 P7 MEL/FEL 优化）
+
+The thirteenth MPV source patch adds a producer-owned, versioned observation API. FFmpeg source, P7 rendering optimization, V2 diagnostic semantics and the previous SDK remain unchanged. A successful hardware observation requires current handle/session/load/Surface generation and captured native-window identity, a new matching frame admission token, actual OHCodec BL acquire within a single nonempty render mix, successful image render and successful swapchain submission. This is renderer-submission evidence, not physical scanout or hardware Dolby Vision output. Software confirmation is only explicit successful software upload/render/submit; unknown remains unknown. No observation is inferred from configuration, hwdec selection, logs or diagnostic counters. Current-load seek/stop/resize/fallback/close/error invalidate old evidence; stale tokens and old native-window identity cannot confirm. Native Surface ID is private and never returned.
+
+- B immutable source `5f4da09313a320b26e12b7936ced9f1254492448`, actual source [52266213612](https://github.com/yaoshining/VidAll_Player/actions/runs/52266213612), producer contract [52266213407](https://github.com/yaoshining/VidAll_Player/actions/runs/52266213407), diagnostic host [52266213400](https://github.com/yaoshining/VidAll_Player/actions/runs/52266213400), all green.
+- A independent exact state primitive preflight [52261858794/job161617451657](https://github.com/yaoshining/ohos_ijkplayer/actions/runs/52261858794/job/161617451657): C11 ASan/UBSan serialized stale/late submit, generation detach/reattach/seek/close, missing/conflicting evidence, same-frame cache and saturation. Helper header Git blob ad0ef33d6da6377b5aa311500553ad7670149dd9.
+- Target artifact gate requires exact two versioned exports only (no leaked internal helper imports/exports), actual AArch64 C11 header v1 size 56 / offsets / state and control enum values / both signatures, exact installed source header Git blob 9d1b274a667ea043b204baa407320ab1b24a1510, preserved historical 64 public symbol subset and all six preserve-host API exports, new FFmpeg ABI, all previous V1/V2 markers and LP private dynsym denial. Re-run after actual archive download. Target runtime evidence remains pending; no install, formal release or merge.
+
+
+## Consolidated verified-source candidate
+
+This master-targeted proposal combines the original FFmpeg 9.1/MPV 0.42/libplacebo 7.387 baseline with the independently validated MEL omission and FEL bounded texture pool, plus the separate producer-owned versioned hardware-frame submission API. The chroma-interleave experiment is deliberately excluded: software offscreen semantics passed but device throughput was not verified. No runtime quality, RPU, FEL, peak, filter or 4K60 changes beyond the earlier accepted source scope.
+
+The two earlier SDK artifacts are **not** merged as binaries. The ordered pinned source inputs are reapplied and all eight native libraries are rebuilt together. Before package and after actual artifact download, verify exact source lock/patch inventory (16 patches), eight native files, SONAME/import/ABI closure, historical 64 and six recovery exports, two new versioned hardware observation exports, real ARM64 header type/size/identity, no private exports, V3 pool markers and absence of packed-chroma markers. Device acceptance of the combined build is separately required; no formal release/sign/install.
+
+The cumulative B input is `2a439a23fc38ee823e69171662d94df6695fed22` with the sixteenth rebased hardware-output observation patch `6a0eb94e8e1680d6d5675a860496968967b63f67` (28,957 bytes); previous 15 patch blobs remain identical. Public header is unchanged (`9d1b274a667ea043b204baa407320ab1b24a1510`).
