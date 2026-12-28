@@ -1,0 +1,22 @@
+name: Hardware output observation primitive host preflight
+on:
+  push:
+    branches: ['codex/hw-output-observation-preflight']
+    paths:
+      - 'tools/ffmpeg9/hw-output-observation/**'
+      - '.github/workflows/hw-output-observation-preflight.yml'
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile and execute exact header in C11 with ASan and UBSan
+        run: |
+          set -euo pipefail
+          cc -std=c11 -Wall -Wextra -Werror -pedantic -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie -pthread tools/ffmpeg9/hw-output-observation/test-state.c -o "$RUNNER_TEMP/hw-output-state"
+          "$RUNNER_TEMP/hw-output-state"
