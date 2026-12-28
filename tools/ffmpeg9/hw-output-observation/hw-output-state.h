@@ -74,7 +74,8 @@ static inline bool mp_hw_output_invalidate(struct mp_hw_output_state *s)
     s->state = mp_hw_output_pending(s);
     return true;
 }
-/* A surface attach/detach transition is a NEW generation. Zero load is legal
+/* Detach may close the current generation; attach always requires a NEW
+ * generation after detach. Zero load is legal
  * only before the first nonzero load; cannot roll it back to accept stale work.
  * Binding must precede asynchronous load/detach work, and be idempotent for
  * an exact tuple. A failed/stale binding never changes a valid newer state.
@@ -87,7 +88,7 @@ static inline bool mp_hw_output_bind(struct mp_hw_output_state *s,
         (s->session_id && session != s->session_id) ||
         load < s->load_generation || surface < s->surface_generation ||
         (s->surface_generation && surface == s->surface_generation &&
-         attached != s->attached))
+         attached && !s->attached))
         return false;
     if (session == s->session_id && load == s->load_generation &&
         surface == s->surface_generation && attached == s->attached)

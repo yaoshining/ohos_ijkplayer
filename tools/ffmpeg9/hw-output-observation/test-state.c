@@ -89,7 +89,11 @@ static void test_invalidation(void)
     assert(!mp_hw_output_bind(&s, 11, 2, 3, true));
     assert(!mp_hw_output_bind(&s, 12, 3, 3, true));
     struct mp_hw_output_token before_detach = mp_hw_output_admit(&s, 11, 3);
-    assert(!mp_hw_output_bind(&s, 11, 3, 3, false)); // no generation change
+    assert(mp_hw_output_bind(&s, 11, 3, 3, false)); // close exact current generation
+    uint64_t detached_epoch=s.observation_epoch;
+    assert(mp_hw_output_bind(&s, 11, 3, 3, false)); // idempotent detach
+    assert(s.observation_epoch==detached_epoch);
+    assert(!mp_hw_output_bind(&s, 11, 3, 3, true)); // no same-generation reattach
     assert(mp_hw_output_bind(&s, 11, 3, 4, false));
     assert(state(&s) == MP_HW_OUTPUT_UNKNOWN);
     assert(!mp_hw_output_commit(&s, before_detach, HW));
