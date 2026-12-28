@@ -65,5 +65,17 @@
     "preFixOHDecSHA256": "d4324f9837343ca7d1253f0902a2afaa5dd814330db00b198d9f22476a3ffdd6",
     "editFile": "perf-eof-edits.json",
     "protocol": "ohcodec_async_eof v1 default0, ohcodec_perf_observation v1 default0; existing async receive unchanged"
+  },
+  "tlsPeerPin": {
+    "version": 1,
+    "option": "vidall_peer_cert_sha256",
+    "editFile": "tls-peer-pin-edits.json",
+    "preFixGitBlobs": {
+      "libavformat/tls_gnutls.c": "c40c2cd7f35704d9599ddbae122db0a088e3a3f5",
+      "libavformat/http.c": "04ed992070456782dceaa01656cf650c8f1a6709"
+    },
+    "backend": "GnuTLS",
+    "fingerprint": "leaf DER SHA-256 lowercase hex",
+    "verification": "strict CA and hostname plus exact leaf; client HTTPS original URL; no redirects"
   }
 }

@@ -20,6 +20,7 @@ def verify(root, pinned, producer, ndk):
           meta["source"]["mpvCommit"] == PLAN["mpv"]["commit"] and
           meta["source"]["libplaceboCommit"] == PLAN["libplacebo"]["commit"] and
           meta["source"]["patchCommit"] == PLAN["patchRepo"]["commit"], "source binding differs")
+    check(meta["source"]["tlsPeerPin"] == LOCK["tlsPeerPin"], "TLS peer pin source contract differs")
     check(meta["formalArtifactAllowed"] is False and meta["targetRuntimeVerified"] is False and
           meta["diagnosticInjection"] is False and meta["historicalToolchainIdentityProven"] is False,
           "candidate status differs")
