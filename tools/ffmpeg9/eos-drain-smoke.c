@@ -35,6 +35,7 @@
 #define AV_LOG_WARNING 3
 #define AV_LOG_ERROR 4
 #define AV_FRAME_FLAG_DISCARD 4
+static const char *av_err2str(int err) { (void)err;return "mock codec error"; }
 static unsigned perf_reports;
 static char last_perf[4096];
 static void av_log(void *ctx,int level,const char *fmt,...) {
