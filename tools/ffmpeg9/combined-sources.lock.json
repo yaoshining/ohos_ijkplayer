@@ -45,7 +45,7 @@
     ],
     "patchRepo": {
       "url": "https://github.com/yaoshining/VidAll_Player.git",
-      "commit": "3a35b70d10a16c81ab0f1b19146d0200e2d3f4b5",
+      "commit": "5f4da09313a320b26e12b7936ced9f1254492448",
       "patches": [
         {
           "path": "native/patches/dolby-vision-next/mpv-v0.42.0-ohos-initial.patch",
@@ -117,6 +117,12 @@
           "path": "native/patches/dolby-vision-next/mpv-v0.42.0-perf-segments.patch",
           "gitBlob": "e6b5ac5f8cff009b299968e77aa07cdf584d8577",
           "size": 11374,
+          "target": "mpv"
+        },
+        {
+          "path": "native/patches/dolby-vision-next/mpv-v0.42.0-hardware-output-observation.patch",
+          "gitBlob": "bf2d1132c4a9ead3d3b76a4c3f500c63f8ca2e2e",
+          "size": 28876,
           "target": "mpv"
         }
       ]
@@ -218,6 +224,16 @@
         "mpv_wakeup"
       ],
       "sourceRole": "stable Player historical public contract; required subset for new upstream"
+    },
+    "hardwareOutputABI": {
+      "version": 65536,
+      "header": "include/mpv/host_hw_output_api.h",
+      "headerGitBlob": "9d1b274a667ea043b204baa407320ab1b24a1510",
+      "recordBytes": 56,
+      "publicSymbols": [
+        "mpv_host_hw_output_control_v1",
+        "mpv_host_hw_output_snapshot_v1"
+      ]
     }
   }
 }

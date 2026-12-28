@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from combined import EIGHT, PLAN, ARCHIVES, runtime_elf, audit_mpv_pc, audit_host_recovery_header
+from combined import EIGHT, PLAN, ARCHIVES, runtime_elf, audit_mpv_pc, audit_host_recovery_header, audit_hw_output_header
 from build import audit_elf, audit_pkgconfig, check, inventory, audit_cooperative_codec
 from port import check_sha, LOCK
 
@@ -38,6 +38,7 @@ def verify(root, pinned, producer, ndk):
     print('verified compiled cooperative scheduler and DV observation markers (not runtime)')
     audit_mpv_pc(root)
     check(meta['hostRecovery'] == audit_host_recovery_header(ndk, root), "preserve-host public ABI manifest differs")
+    check(meta['hardwareOutputObservation'] == audit_hw_output_header(ndk, root), "hardware output observation ABI manifest differs")
     baseline = json.loads((root / 'evidence/historical-host-recovery-static-validation.json').read_text())['api']['publicSymbols']
     check(set(baseline) == set(PLAN['historicalHostABI']['publicSymbols']) and len(baseline) == 64,
           "historic public ABI evidence changed")
@@ -53,7 +54,7 @@ def verify(root, pinned, producer, ndk):
           "combined ELF evidence differs")
     check(audit_elf(ndk, root) == json.loads((root / "evidence/ELF-REPORT.json").read_text()),
           "FFmpeg ELF evidence differs")
-    print(json.dumps({k: meta[k] for k in ("id", "producerCommit", "targetAbi", "source", "libraries", "hostRecovery",
+    print(json.dumps({k: meta[k] for k in ("id", "producerCommit", "targetAbi", "source", "libraries", "hostRecovery", "hardwareOutputObservation",
                                          "formalArtifactAllowed", "targetRuntimeVerified")}, indent=2))
     print("verified downloaded combined SDK", pinned)
 
