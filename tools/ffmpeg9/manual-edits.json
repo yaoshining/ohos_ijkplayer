@@ -1,0 +1,116 @@
+[
+  {
+    "path": "configure",
+    "before": "h264_oh_decoder_select=\"h264_mp4toannexb_bsf\"",
+    "after": "h264_oh_decoder_select=\"h264_mp4toannexb_bsf hevcparse hevc_sei dovi_rpudec\"",
+    "note": "9.1 h264 OHCodec still shares HDR/DOVI parser dependencies"
+  },
+  {
+    "path": "libavcodec/Makefile",
+    "before": "          mediacodec.h                                                  \\\n",
+    "after": "          mediacodec.h                                                  \\\n          ohcodec_buffer.h                                              \\\n",
+    "note": "Install opaque token ABI header"
+  },
+  {
+    "path": "libavcodec/Makefile",
+    "before": "OBJS-$(CONFIG_H264_OH_DECODER)         += ohcodec.o ohdec.o\n",
+    "after": "OBJS-$(CONFIG_H264_OH_DECODER)         += ohcodec.o ohdec.o ohcodec_hdr.o\n",
+    "note": "Reuse validated static HDR side data implementation"
+  },
+  {
+    "path": "libavcodec/allcodecs.c",
+    "before": "extern const FFCodec ff_h264_oh_decoder;\n",
+    "after": "extern const FFCodec ff_h264_oh_decoder;\nextern const FFCodec ff_av3a_oh_decoder;\n",
+    "note": "Retain Audio Vivid decoder"
+  },
+  {
+    "path": "libavcodec/codec_id.h",
+    "before": "    AV_CODEC_ID_APPLE_APAC,\n",
+    "after": "    AV_CODEC_ID_APPLE_APAC,\n    AV_CODEC_ID_AVS3DA,\n",
+    "note": "Append private Audio Vivid ID after 9.1 audio IDs, do not shift upstream IDs"
+  },
+  {
+    "path": "libavcodec/codec_desc.c",
+    "before": "        .long_name = NULL_IF_CONFIG_SMALL(\"Apple Positional Audio Codec\"),\n        .props     = AV_CODEC_PROP_LOSSY,\n    },\n",
+    "after": "        .long_name = NULL_IF_CONFIG_SMALL(\"Apple Positional Audio Codec\"),\n        .props     = AV_CODEC_PROP_LOSSY,\n    },\n    {\n        .id        = AV_CODEC_ID_AVS3DA,\n        .type      = AVMEDIA_TYPE_AUDIO,\n        .name      = \"av3a\",\n        .long_name = NULL_IF_CONFIG_SMALL(\"AVS3-P3 / Audio Vivid\"),\n        .props     = AV_CODEC_PROP_LOSSY,\n    },\n",
+    "note": "Keep descriptors ordered after new upstream audio IDs"
+  },
+  {
+    "path": "libavcodec/parsers.c",
+    "before": "extern const FFCodecParser ff_avs3_parser;\n",
+    "after": "extern const FFCodecParser ff_avs3_parser;\nextern const FFCodecParser ff_av3a_parser;\n",
+    "note": "9.1 parser private type"
+  },
+  {
+    "path": "libavcodec/av3a_parser.c",
+    "before": "#include \"parser.h\"\n",
+    "after": "#include \"parser.h\"\n#include \"parser_internal.h\"\n",
+    "note": "9.1 parser implementation API"
+  },
+  {
+    "path": "libavcodec/av3a_parser.c",
+    "before": "const AVCodecParser ff_av3a_parser = {\n    .codec_ids = { AV_CODEC_ID_AVS3DA },\n    .priv_data_size = sizeof(Av3aParseContext),\n    .parser_parse = raw_av3a_parse,\n};",
+    "after": "const FFCodecParser ff_av3a_parser = {\n    PARSER_CODEC_LIST(AV_CODEC_ID_AVS3DA),\n    .priv_data_size = sizeof(Av3aParseContext),\n    .parse = raw_av3a_parse,\n};",
+    "note": "9.1 FFCodecParser layout"
+  },
+  {
+    "path": "libavformat/Makefile",
+    "before": "OBJS-$(CONFIG_AVR_DEMUXER)               += avr.o pcm.o\n",
+    "after": "OBJS-$(CONFIG_AVR_DEMUXER)               += avr.o pcm.o\nOBJS-$(CONFIG_AV3A_DEMUXER)              += av3adec.o\n",
+    "note": "Retain Audio Vivid demuxer"
+  },
+  {
+    "path": "libavformat/Makefile",
+    "before": "OBJS-$(CONFIG_LIBSMBCLIENT_PROTOCOL)     += libsmbclient.o",
+    "after": "OBJS += ohcodec_smb_abi.o",
+    "note": "Keep no-SMB versioned bootstrap ABI from real normal core; libsmb2 is owned by Player"
+  },
+  {
+    "path": "libavformat/ohcodec_smb_runtime.h",
+    "before": "/* Call before any SMB context is created. 0 succeeds, -1 sets errno.\n * Strings are copied. Caller owns the files/directories for process lifetime.\n * No reset, directory creation or environment mutation is performed. */",
+    "after": "/* ABI compatibility only: validates struct_size but ignores the paths.\n * No SMB protocol is available in this FFmpeg build. */",
+    "note": "Preserve current no-SMB ABI behavior"
+  },
+  {
+    "path": "libavcodec/bsf/hevc_mp4toannexb.c",
+    "before": "        if (s->sps_seen)\n            emit_extradata_type(s, dst, out_offset, HEVC_NAL_PPS);\n        break;\n    case HEVC_NAL_SEI_SUFFIX:",
+    "after": "        if (s->sps_seen) {\n            emit_extradata_type(s, dst, out_offset, HEVC_NAL_PPS);\n            /* Container default SEI must not overwrite a newer in-band SEI. */\n            emit_extradata_type(s, dst, out_offset, HEVC_NAL_SEI_PREFIX);\n        }\n        break;\n    case HEVC_NAL_SEI_SUFFIX:",
+    "note": "9.1 BSF rewritten; preserve upstream topology/dedup/new extradata behavior while moving default prefix metadata before in-band prefix when SPS is available"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "#include \"ohcodec.h\"\n#include \"ohcodec_buffer.h\"",
+    "after": "#include \"ohcodec.h\"\n#include \"ohcodec_buffer.h\"\n#include \"pthread_internal.h\"",
+    "note": "Retain validated AVBufferRef token lifetime, adopt partial-init-safe 9.1 pthread helper"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    bool locks_initialized;\n",
+    "after": "    bool locks_initialized;\n    unsigned mutex_cond_cnt;\n",
+    "note": "9.1 pthread helper tracks exactly initialized locks"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "} OHCodecDecContext;\n\nstruct AVOHCodecBuffer",
+    "after": "} OHCodecDecContext;\n\n#define OFFSET(x) offsetof(OHCodecDecContext, x)\nDEFINE_OFFSET_ARRAY(OHCodecDecContext, mutex_cond, mutex_cond_cnt,\n                    (OFFSET(input_mutex), OFFSET(output_mutex)),\n                    (OFFSET(input_cond), OFFSET(output_cond)));\n\nstruct AVOHCodecBuffer",
+    "note": "9.1 pthread helper offsets"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    // Initialize these fields first, so oh_decode_close can destroy them safely\n    if (ff_mutex_init(&s->input_mutex, NULL) ||\n        ff_cond_init(&s->input_cond, NULL) ||\n        ff_mutex_init(&s->output_mutex, NULL) ||\n        ff_cond_init(&s->output_cond, NULL))\n        return AVERROR(ENOMEM);\n    s->locks_initialized = true;\n\n    int ret = oh_decode_create(s, avctx);",
+    "after": "    // 9.1 records how many locks initialized, including partial failures.\n    int ret = ff_pthread_init(s, mutex_cond_offsets);\n    if (ret < 0)\n        return ret;\n    s->locks_initialized = true;\n\n    ret = oh_decode_create(s, avctx);",
+    "note": "Preserve cleanup of partially initialized mutex/condition variables"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    if (s->locks_initialized) {\n        ff_mutex_destroy(&s->input_mutex);\n        ff_cond_destroy(&s->input_cond);\n        ff_mutex_destroy(&s->output_mutex);\n        ff_cond_destroy(&s->output_cond);\n        s->locks_initialized = false;\n    }",
+    "after": "    ff_pthread_free(s, mutex_cond_offsets);\n    s->locks_initialized = false;",
+    "note": "Destroy only initialized locks after callback shell is detached and drained"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "#define OFFSET(x) offsetof(OHCodecDecContext, x)\n#define VD",
+    "after": "#define VD",
+    "note": "OFFSET is now defined before pthread offsets"
+  }
+]

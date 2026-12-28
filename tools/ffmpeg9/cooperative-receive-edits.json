@@ -1,0 +1,188 @@
+[
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    int allow_sw;\n} OHCodecDecContext;",
+    "after": "    int allow_sw;\n    int async_receive;\n    int retry_pending;\n    bool drain_error_reported;\n    uint64_t wait_calls, wait_total_us, wait_max_us;\n    uint64_t retry_input, retry_output, output_wakes;\n} OHCodecDecContext;",
+    "note": "Opt-in scheduler-aware async receive and aggregate wait observations"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    ff_mutex_unlock(&s->output_mutex);\n\n    if (ret < 0)\n        oh_decode_report_error(s, AV_ERR_NO_MEMORY);\n    oh_decode_end(ref);\n}",
+    "after": "    ff_mutex_unlock(&s->output_mutex);\n\n    // A decoder waiting for an input index must also be woken by output.\n    // Release output_mutex before taking input_mutex (global lock order).\n    if (ret >= 0) {\n        ff_mutex_lock(&s->input_mutex);\n        ff_cond_signal(&s->input_cond);\n        ff_mutex_unlock(&s->input_mutex);\n    }\n    if (ret < 0)\n        oh_decode_report_error(s, AV_ERR_NO_MEMORY);\n    oh_decode_end(ref);\n}",
+    "note": "Wake input wait on output callback without inverted locks"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "#define OH_DRAIN_WAIT_SLICE_US 100000\n",
+    "after": "#define OH_DRAIN_WAIT_SLICE_US 100000\n#define OH_ASYNC_WAIT_US 2000\n",
+    "note": "A negotiated retry client yields promptly to downstream consumers"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "static int oh_decode_wait_drain(OHCodecDecContext *s, AVCond *cond, AVMutex *mutex)\n{",
+    "after": "static int64_t oh_decode_wait_slice(OHCodecDecContext *s)\n{\n    return s->async_receive ? OH_ASYNC_WAIT_US : OH_DRAIN_WAIT_SLICE_US;\n}\n\nstatic int oh_decode_wait_progress(AVCodecContext *avctx, AVCond *cond,\n                                   AVMutex *mutex, int64_t wait_us)\n{\n    OHCodecDecContext *s = avctx->priv_data;\n    int64_t before = p27_monotonic_us();\n    if (before < 0)\n        return EIO;\n    int ret = oh_decode_cond_wait(cond, mutex, wait_us);\n    int64_t after = p27_monotonic_us();\n    if (after < before)\n        return EIO;\n    uint64_t elapsed = after - before;\n    s->wait_calls++;\n    s->wait_total_us += elapsed;\n    if (elapsed > s->wait_max_us)\n        s->wait_max_us = elapsed;\n    if (!(s->wait_calls % 128))\n        av_log(avctx, AV_LOG_INFO, \"OHCodec progress wait: async=%d calls=%llu total_us=%llu max_us=%llu input_retry=%llu output_retry=%llu output_wake=%llu\\n\",\n               s->async_receive, (unsigned long long)s->wait_calls,\n               (unsigned long long)s->wait_total_us, (unsigned long long)s->wait_max_us,\n               (unsigned long long)s->retry_input, (unsigned long long)s->retry_output,\n               (unsigned long long)s->output_wakes);\n    return ret;\n}\n\n/* Called while input_mutex is held. Writers signal input_cond after releasing\n * output_mutex, so a ready output cannot be lost between check and wait. */\nstatic bool oh_decode_output_ready(OHCodecDecContext *s)\n{\n    ff_mutex_lock(&s->output_mutex);\n    bool ready = av_fifo_can_read(s->output_queue) > 0;\n    ff_mutex_unlock(&s->output_mutex);\n    return ready;\n}\n\nstatic int oh_decode_wait_drain(AVCodecContext *avctx, AVCond *cond, AVMutex *mutex)\n{\n    OHCodecDecContext *s = avctx->priv_data;",
+    "note": "Progress-aware normal wait and actual wait timing counters"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "int ret = oh_decode_cond_wait(cond, mutex,\n                                  FFMIN(s->drain_remaining_us, OH_DRAIN_WAIT_SLICE_US));",
+    "after": "int ret = oh_decode_wait_progress(avctx, cond, mutex,\n                                  FFMIN(s->drain_remaining_us, oh_decode_wait_slice(s)));",
+    "note": "Use short negotiated waits without changing the cumulative active drain limit"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "            s->drain_error = oh_decode_wait_drain(s, &s->output_cond,\n                                                  &s->output_mutex);",
+    "after": "            s->drain_error = oh_decode_wait_drain(avctx, &s->output_cond,\n                                                  &s->output_mutex);\n            if (s->async_receive && !s->drain_error) {\n                // Recheck once after a wake, but return to the graph instead\n                // of blocking its downstream surface consumers indefinitely.\n                av_fifo_read(s->output_queue, &buffer, 1);\n                break;\n            }",
+    "note": "Output-only opt-in drain yields EAGAIN after a bounded slice"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "            if (ret == AVERROR(ETIMEDOUT))\n                av_log(avctx, AV_LOG_ERROR, \"OHCodec EOS output drain timed out\\n\");",
+    "after": "            if (ret == AVERROR(ETIMEDOUT) && !s->drain_error_reported) {\n                s->drain_error_reported = true;\n                av_log(avctx, AV_LOG_ERROR, \"OHCodec EOS output drain timed out\\n\");\n            }",
+    "note": "Emit timeout evidence once per generation, preserve latched error"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "        if (s->eof_sent)\n            continue; // never read another packet/input callback after EOS",
+    "after": "        if (s->eof_sent) {\n            if (s->async_receive) {\n                s->retry_pending = 1;\n                s->retry_output++;\n                return AVERROR(EAGAIN);\n            }\n            continue; // never read another packet/input callback after EOS\n        }",
+    "note": "Post-EOS EAGAIN only in negotiated client mode; no input feed"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "        ff_mutex_lock(&s->input_mutex);\n        while (generation == oh_decode_generation(s) &&\n               !s->decode_status && !s->drain_error) {\n            if (av_fifo_read(s->input_queue, &buffer, 1) >= 0)\n                break;\n            if (s->input_eof) {\n                // mpv has no further input to wake this decoder at EOF.\n                s->drain_error = oh_decode_wait_drain(s, &s->input_cond,\n                                                      &s->input_mutex);\n                // Output may have arrived while waiting for the final input\n                // index. Recheck it each slice so a full output pool cannot\n                // prevent acquisition/submission of the EOS input buffer.\n                break;\n            } else {\n                int wait = oh_decode_cond_wait(&s->input_cond, &s->input_mutex,\n                                                OH_DRAIN_WAIT_SLICE_US);\n                if (wait == ETIMEDOUT)\n                    break;\n                if (wait) {\n                    ff_mutex_unlock(&s->input_mutex);\n                    return AVERROR(wait);\n                }\n            }\n        }",
+    "after": "        ff_mutex_lock(&s->input_mutex);\n        while (generation == oh_decode_generation(s) &&\n               !s->decode_status && !s->drain_error) {\n            if (av_fifo_read(s->input_queue, &buffer, 1) >= 0)\n                break;\n            if (oh_decode_output_ready(s))\n                break;\n            if (s->input_eof) {\n                s->drain_error = oh_decode_wait_drain(avctx, &s->input_cond,\n                                                      &s->input_mutex);\n            } else {\n                int wait = oh_decode_wait_progress(avctx, &s->input_cond, &s->input_mutex,\n                                                    oh_decode_wait_slice(s));\n                if (wait && wait != ETIMEDOUT) {\n                    ff_mutex_unlock(&s->input_mutex);\n                    return AVERROR(wait);\n                }\n            }\n            // Recheck BOTH queues after each wake/timeout. If neither is\n            // ready then the cooperative graph must have a chance to run.\n            if (av_fifo_read(s->input_queue, &buffer, 1) >= 0)\n                break;\n            break;\n        }\n        bool output_ready = !buffer.buffer && oh_decode_output_ready(s);",
+    "note": "Input waiting uses both predicate queues, no 100ms stall on output availability"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "            if (ret == AVERROR(ETIMEDOUT))\n                av_log(avctx, AV_LOG_ERROR, \"OHCodec EOF input drain timed out\\n\");",
+    "after": "            if (ret == AVERROR(ETIMEDOUT) && !s->drain_error_reported) {\n                s->drain_error_reported = true;\n                av_log(avctx, AV_LOG_ERROR, \"OHCodec EOF input drain timed out\\n\");\n            }",
+    "note": "One EOF input timeout report"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "        if (!buffer.buffer) {\n            if (s->input_eof)\n                continue;\n            return AVERROR(EAGAIN);\n        }",
+    "after": "        if (!buffer.buffer) {\n            if (output_ready) {\n                s->output_wakes++;\n                continue;\n            }\n            if (s->async_receive) {\n                s->retry_pending = 1;\n                s->retry_input++;\n                return AVERROR(EAGAIN);\n            }\n            if (s->input_eof)\n                continue;\n            return AVERROR(EAGAIN);\n        }",
+    "note": "Differentiate hardware callback backpressure from demux input EAGAIN"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    int ret = oh_decode_receive_frame_inner(avctx, frame, generation);",
+    "after": "    s->retry_pending = 0;\n    int ret = oh_decode_receive_frame_inner(avctx, frame, generation);",
+    "note": "Transient status reflects latest receive, never old epoch"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "        s->drain_remaining_us = 0;\n        av_packet_unref(&s->pkt);",
+    "after": "        s->drain_remaining_us = 0;\n        s->retry_pending = 0;\n        s->drain_error_reported = false;\n        s->wait_calls = s->wait_total_us = s->wait_max_us = 0;\n        s->retry_input = s->retry_output = s->output_wakes = 0;\n        av_packet_unref(&s->pkt);",
+    "note": "Reset retry and observations with generation"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "         OFFSET(allow_sw), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, VD},\n",
+    "after": "         OFFSET(allow_sw), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, VD},\n    {\"ohcodec_async_receive\", \"Opt in to cooperative hardware receive retry (v1)\",\n         OFFSET(async_receive), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, VD},\n    {\"ohcodec_retry_pending\", \"Latest EAGAIN requires hardware-progress retry\",\n         OFFSET(retry_pending), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, VD | AV_OPT_FLAG_READONLY},\n",
+    "note": "Versioned private opt-in/status no extra public ABI"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "                av_fifo_read(s->output_queue, &buffer, 1);\n                break;",
+    "after": "                if (generation == oh_decode_generation(s) && !s->decode_status)\n                    av_fifo_read(s->output_queue, &buffer, 1);\n                break;",
+    "note": "Don't claim an output buffer after generation cancellation or platform fault"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "            if (av_fifo_read(s->input_queue, &buffer, 1) >= 0)\n                break;\n            break;",
+    "after": "            if (generation == oh_decode_generation(s) && !s->decode_status && !s->drain_error)\n                av_fifo_read(s->input_queue, &buffer, 1);\n            break;",
+    "note": "Do not consume input after cancellation, fault or deadline"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "        s->drain_error_reported = false;\n        s->wait_calls = s->wait_total_us = s->wait_max_us = 0;",
+    "after": "        s->drain_error_reported = false;\n        if (s->wait_calls)\n            av_log(avctx, AV_LOG_INFO, \"OHCodec progress flush: async=%d calls=%llu total_us=%llu max_us=%llu input_retry=%llu output_retry=%llu output_wake=%llu\\n\",\n                   s->async_receive, (unsigned long long)s->wait_calls,\n                   (unsigned long long)s->wait_total_us, (unsigned long long)s->wait_max_us,\n                   (unsigned long long)s->retry_input, (unsigned long long)s->retry_output,\n                   (unsigned long long)s->output_wakes);\n        s->wait_calls = s->wait_total_us = s->wait_max_us = 0;",
+    "note": "Emit per-generation aggregate wait evidence before flush clears counters"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    int retry_pending;\n    bool drain_error_reported;",
+    "after": "    int retry_pending;\n    int64_t feed_remaining_us;\n    bool drain_error_reported;",
+    "note": "Separate active ordinary hardware progress budget"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "/* A single total monotonic wait budget spans EOS input acquisition and all\n * subsequent output-only drain calls. Spurious/100ms wakes do not reset it.\n * Time between calls (e.g. user pause/backpressure) does not spend the budget. */",
+    "after": "/* Monotonic active waits only. EOF input+output has one cumulative budget;\n * opt-in ordinary hardware backpressure has its own consecutive no-progress\n * budget reset only by successful packet submission or actual decoded frame.\n * A user pause or demux/network EAGAIN does not spend either budget. */",
+    "note": "Clarify ordinary no-progress vs total EOF timeout"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    if (s->drain_remaining_us <= 0)\n        return AVERROR(ETIMEDOUT);",
+    "after": "    int64_t *remaining = s->input_eof ? &s->drain_remaining_us : &s->feed_remaining_us;\n    if (*remaining <= 0)\n        return AVERROR(ETIMEDOUT);",
+    "note": "Select EOF total or ordinary hardware progress budget"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "FFMIN(s->drain_remaining_us, oh_decode_wait_slice(s))",
+    "after": "FFMIN(*remaining, oh_decode_wait_slice(s))",
+    "note": "Keep same bounded wait slice against selected budget"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    s->drain_remaining_us -= FFMIN(s->drain_remaining_us, after - before);",
+    "after": "    *remaining -= FFMIN(*remaining, after - before);",
+    "note": "Charge only actual monotonic elapsed wait"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "                av_log(avctx, AV_LOG_ERROR, \"OHCodec EOS output drain timed out\\n\");",
+    "after": "                av_log(avctx, AV_LOG_ERROR, s->input_eof ? \"OHCodec EOS output drain timed out\\n\" : \"OHCodec hardware input progress timed out\\n\");",
+    "note": "Distinguish latched ordinary hardware timeout from EOS drain"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "            return ret;\n        }\n        if (s->eof_sent) {",
+    "after": "            if (ret >= 0 && !s->input_eof)\n                s->feed_remaining_us = OH_DRAIN_TOTAL_WAIT_US;\n            return ret;\n        }\n        if (s->eof_sent) {",
+    "note": "Actual decoded output renews ordinary hardware progress budget"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "            if (s->pkt.size) {\n                int64_t pts =",
+    "after": "            if (s->pkt.size) {\n                s->feed_remaining_us = OH_DRAIN_TOTAL_WAIT_US;\n                int64_t pts =",
+    "note": "First retained packet establishes ordinary progress budget"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "            if (s->input_eof) {\n                s->drain_error = oh_decode_wait_drain(avctx, &s->input_cond,",
+    "after": "            if (s->input_eof || s->async_receive) {\n                s->drain_error = oh_decode_wait_drain(avctx, &s->input_cond,",
+    "note": "Opt-in retained ordinary packet may not retry forever"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "                av_log(avctx, AV_LOG_ERROR, \"OHCodec EOF input drain timed out\\n\");",
+    "after": "                av_log(avctx, AV_LOG_ERROR, s->input_eof ? \"OHCodec EOF input drain timed out\\n\" : \"OHCodec hardware input progress timed out\\n\");",
+    "note": "Report actual timeout kind"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "            return ret;\n        }\n    }\n}\n\nstatic int oh_decode_receive_frame",
+    "after": "            return ret;\n        }\n        if (!s->input_eof)\n            s->feed_remaining_us = OH_DRAIN_TOTAL_WAIT_US;\n    }\n}\n\nstatic int oh_decode_receive_frame",
+    "note": "Successful ordinary native packet submission renews budget"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "        s->retry_pending = 0;\n        s->drain_error_reported = false;",
+    "after": "        s->retry_pending = 0;\n        s->feed_remaining_us = 0;\n        s->drain_error_reported = false;",
+    "note": "Reset ordinary budget in fresh generation"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "                av_log(avctx, AV_LOG_ERROR, s->input_eof ? \"OHCodec EOS output drain timed out\\n\" : \"OHCodec hardware input progress timed out\\n\");",
+    "after": "                av_log(avctx, AV_LOG_ERROR, \"%s\", s->input_eof ? \"OHCodec EOS output drain timed out\\n\" : \"OHCodec hardware input progress timed out\\n\");",
+    "note": "Use literal printf format for timeout kind"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "                av_log(avctx, AV_LOG_ERROR, s->input_eof ? \"OHCodec EOF input drain timed out\\n\" : \"OHCodec hardware input progress timed out\\n\");",
+    "after": "                av_log(avctx, AV_LOG_ERROR, \"%s\", s->input_eof ? \"OHCodec EOF input drain timed out\\n\" : \"OHCodec hardware input progress timed out\\n\");",
+    "note": "Use literal printf format for timeout kind"
+  }
+]

@@ -1,0 +1,257 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "mpv": {
+      "url": "https://github.com/mpv-player/mpv.git",
+      "version": "0.42.0",
+      "commit": "b0841e8c4d156b8403dc1876c4cbd9011eb583f3"
+    },
+    "libplacebo": {
+      "url": "https://github.com/haasn/libplacebo.git",
+      "version": "7.387.0",
+      "commit": "275f7dea27924cdd34ab2e6c20e448b6bc4fab65"
+    },
+    "submodules": [
+      {
+        "path": "3rdparty/Vulkan-Headers",
+        "url": "https://github.com/KhronosGroup/Vulkan-Headers.git",
+        "commit": "74d8a6cb930c68ef617b202c3ff3c59d919e086b"
+      },
+      {
+        "path": "3rdparty/fast_float",
+        "url": "https://github.com/fastfloat/fast_float.git",
+        "commit": "97b54ca9e75f5303507699d27c6b4f4efe4641a1"
+      },
+      {
+        "path": "3rdparty/glad",
+        "url": "https://github.com/Dav1dde/glad.git",
+        "commit": "73db193f853e2ee079bf3ca8a64aa2eaf6459043"
+      },
+      {
+        "path": "3rdparty/jinja",
+        "url": "https://github.com/pallets/jinja.git",
+        "commit": "15206881c006c79667fe5154fe80c01c65410679"
+      },
+      {
+        "path": "3rdparty/markupsafe",
+        "url": "https://github.com/pallets/markupsafe.git",
+        "commit": "297fc8e356e6836a62087949245d09a28e9f1b13"
+      },
+      {
+        "path": "demos/3rdparty/nuklear",
+        "url": "https://github.com/Immediate-Mode-UI/Nuklear.git",
+        "commit": "242f35efa067a46c595645eeda7b1771ea1f83b1"
+      }
+    ],
+    "patchRepo": {
+      "url": "https://github.com/yaoshining/VidAll_Player.git",
+      "commit": "2a439a23fc38ee823e69171662d94df6695fed22",
+      "patches": [
+        {
+          "path": "native/patches/dolby-vision-next/mpv-v0.42.0-ohos-initial.patch",
+          "gitBlob": "b47dfbbf52216d99ef097c631f90017de701a5fc",
+          "size": 80958,
+          "target": "mpv"
+        },
+        {
+          "path": "native/patches/dolby-vision-next/libplacebo-v7.387.0-ohos-external-yuv.patch",
+          "gitBlob": "f00344a3ad8fa0bd937493f823b45b4218d8bf29",
+          "size": 10996,
+          "target": "libplacebo"
+        },
+        {
+          "path": "native/patches/dolby-vision-next/mpv-v0.42.0-ohcodec-lifecycle.patch",
+          "gitBlob": "2e271ae6cc8c20bbea40cd49eae497b7fd9a71b5",
+          "size": 68813,
+          "target": "mpv"
+        },
+        {
+          "path": "native/patches/dolby-vision-next/mpv-v0.42.0-ohos-vulkan-headers.patch",
+          "gitBlob": "8826ccd555452e53f869280c31d449f0cbaef90a",
+          "size": 3191,
+          "target": "mpv"
+        },
+        {
+          "path": "native/patches/dolby-vision-next/mpv-v0.42.0-preserve-host-recovery.patch",
+          "gitBlob": "edf23837fcee70a55750a3db34018c8357f79779",
+          "size": 60606,
+          "target": "mpv"
+        },
+        {
+          "path": "native/patches/dolby-vision-next/mpv-v0.42.0-dv-observation.patch",
+          "gitBlob": "a0b62c55698a67a3d859f39d4d9cba7fc3b190ba",
+          "size": 13612,
+          "target": "mpv"
+        },
+        {
+          "path": "native/patches/dolby-vision-next/libplacebo-v7.387.0-dv-observation.patch",
+          "gitBlob": "279d6cc8542bbe0c621c48a199a7ea498bc5bf7f",
+          "size": 837,
+          "target": "libplacebo"
+        },
+        {
+          "path": "native/patches/dolby-vision-next/mpv-v0.42.0-ohcodec-cooperative-retry.patch",
+          "gitBlob": "6ac424f978d3da7830ec5bcd2dde3bb957d79184",
+          "size": 15802,
+          "target": "mpv"
+        },
+        {
+          "path": "native/patches/dolby-vision-next/mpv-v0.42.0-ohcodec-p7-scope.patch",
+          "gitBlob": "da5db109629f7974784ed82234e50d222eef2a58",
+          "size": 6491,
+          "target": "mpv"
+        },
+        {
+          "path": "native/patches/dolby-vision-next/mpv-v0.42.0-ohcodec-eof-perf.patch",
+          "gitBlob": "ba931dc04a32aa4c21e9f61c62d7fdda5f9cb796",
+          "size": 23728,
+          "target": "mpv"
+        },
+        {
+          "path": "native/patches/dolby-vision-next/libplacebo-v7.387.0-perf-segments.patch",
+          "gitBlob": "9b19e2c8b96dce525db3333dc6bb0ab517712338",
+          "size": 14240,
+          "target": "libplacebo"
+        },
+        {
+          "path": "native/patches/dolby-vision-next/mpv-v0.42.0-perf-segments.patch",
+          "gitBlob": "e6b5ac5f8cff009b299968e77aa07cdf584d8577",
+          "size": 11374,
+          "target": "mpv"
+        },
+        {
+          "path": "native/patches/dolby-vision-next/mpv-v0.42.0-mel-unused-el-upload.patch",
+          "gitBlob": "8791d1e705879bd59d0808731238fe324c132954",
+          "size": 1546,
+          "target": "mpv"
+        },
+        {
+          "path": "native/patches/dolby-vision-next/mpv-v0.42.0-fel-upload-observation.patch",
+          "gitBlob": "c07c93f98e5dfa59e2938c593fc1320f431992b8",
+          "size": 11114,
+          "target": "mpv"
+        },
+        {
+          "path": "native/patches/dolby-vision-next/mpv-v0.42.0-fel-texture-reuse.patch",
+          "gitBlob": "dee657b75ba4b27d836b8c91bf90f32e0c5b2813",
+          "size": 16327,
+          "target": "mpv"
+        },
+        {
+          "path": "native/patches/dolby-vision-next/mpv-v0.42.0-hardware-output-observation.patch",
+          "gitBlob": "6a0eb94e8e1680d6d5675a860496968967b63f67",
+          "size": 28957,
+          "target": "mpv"
+        }
+      ]
+    },
+    "phase18": {
+      "producerBaseline": "279aec9eb681bb8498f55237f70754eb7c3c1e87",
+      "sourceBundleSHA256": "f3f2770ff6383a385e336222955a8f0abe38809e788d53962e0d129c555d585c",
+      "targetOverlaySHA256": "ec2b6a744a1bfe8867c0fdbef92ad4f475b7ad08847a4dae84244abd3ed32591",
+      "hostNdkSHA256": "f06a2a8ae38a3cf01c583557f5a4bb1e6e3626df975599aa71f4a59e9af70ecc",
+      "libdovi": {
+        "version": "3.3.2",
+        "observedCommit": "b25558062e4a56973482ec70133bd7b891320e48"
+      },
+      "formalToolchainIdentity": false
+    },
+    "output": {
+      "id": "004-normal-core-ffmpeg9-dovi",
+      "formalArtifactAllowed": false,
+      "targetRuntimeVerified": false
+    },
+    "legacyVulkanHeader": {
+      "url": "https://github.com/openharmony/third_party_vulkan-headers.git",
+      "commit": "c412f30581628826de3e6421a319af260239bd17",
+      "nativeBufferExtension": "VK_OHOS_native_buffer",
+      "externalMemoryExtension": "VK_OHOS_external_memory",
+      "legacyNativeBufferHandleBit": "0x00002000",
+      "newKhronosHandleBit": "0x00008000"
+    },
+    "historicalHostABI": {
+      "commit": "10506921b5712e873eb1adb7f91b366be363afff",
+      "path": "release/inputs/phase30-host-recovery/host-recovery-static-validation.json",
+      "gitBlob": "4dd4e69da6c7f93535a0f5e2763185c6cfc30aee",
+      "size": 25764,
+      "abiVersion": 131072,
+      "publicSymbols": [
+        "mpv_abort_async_command",
+        "mpv_client_api_version",
+        "mpv_client_id",
+        "mpv_client_name",
+        "mpv_command",
+        "mpv_command_async",
+        "mpv_command_node",
+        "mpv_command_node_async",
+        "mpv_command_ret",
+        "mpv_command_string",
+        "mpv_create",
+        "mpv_create_client",
+        "mpv_create_weak_client",
+        "mpv_del_property",
+        "mpv_destroy",
+        "mpv_error_string",
+        "mpv_event_name",
+        "mpv_event_to_node",
+        "mpv_free",
+        "mpv_free_node_contents",
+        "mpv_get_property",
+        "mpv_get_property_async",
+        "mpv_get_property_osd_string",
+        "mpv_get_property_string",
+        "mpv_get_time_ns",
+        "mpv_get_time_us",
+        "mpv_get_wakeup_pipe",
+        "mpv_hook_add",
+        "mpv_hook_continue",
+        "mpv_host_fault_snapshot",
+        "mpv_host_loadfile_async",
+        "mpv_host_recovery_api_version",
+        "mpv_host_recovery_audio_pending",
+        "mpv_host_recovery_generation",
+        "mpv_host_recovery_stop_audio",
+        "mpv_initialize",
+        "mpv_load_config_file",
+        "mpv_observe_property",
+        "mpv_ohcodec_terminal_api_version",
+        "mpv_ohcodec_terminal_enable",
+        "mpv_ohcodec_terminal_register",
+        "mpv_ohcodec_terminal_snapshot",
+        "mpv_render_context_create",
+        "mpv_render_context_free",
+        "mpv_render_context_get_info",
+        "mpv_render_context_render",
+        "mpv_render_context_report_swap",
+        "mpv_render_context_set_parameter",
+        "mpv_render_context_set_update_callback",
+        "mpv_render_context_update",
+        "mpv_request_event",
+        "mpv_request_log_messages",
+        "mpv_set_option",
+        "mpv_set_option_string",
+        "mpv_set_property",
+        "mpv_set_property_async",
+        "mpv_set_property_string",
+        "mpv_set_wakeup_callback",
+        "mpv_stream_cb_add_ro",
+        "mpv_terminate_destroy",
+        "mpv_unobserve_property",
+        "mpv_wait_async_requests",
+        "mpv_wait_event",
+        "mpv_wakeup"
+      ],
+      "sourceRole": "stable Player historical public contract; required subset for new upstream"
+    },
+    "hardwareOutputABI": {
+      "version": 65536,
+      "header": "include/mpv/host_hw_output_api.h",
+      "headerGitBlob": "9d1b274a667ea043b204baa407320ab1b24a1510",
+      "recordBytes": 56,
+      "publicSymbols": [
+        "mpv_host_hw_output_control_v1",
+        "mpv_host_hw_output_snapshot_v1"
+      ]
+    }
+  }
+}
