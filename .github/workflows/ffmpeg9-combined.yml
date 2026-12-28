@@ -73,7 +73,33 @@ jobs:
             ${{ runner.temp }}/dv-combined/combined/manifest.json
           if-no-files-found: error
           retention-days: 3
+      # The newly finalized name may take a few seconds to become visible.
+      # Retry only this run's exact name, never another run/artifact.
       - uses: actions/download-artifact@v4
+        id: combined_download_first
+        continue-on-error: true
+        with:
+          name: 004-normal-core-ffmpeg9-dovi-candidate
+          path: ${{ runner.temp }}/combined-download
+      - name: Retry exact candidate visibility after 2s
+        if: steps.combined_download_first.outcome != 'success'
+        run: |
+          rm -rf "$RUNNER_TEMP/combined-download"
+          sleep 2
+      - uses: actions/download-artifact@v4
+        id: combined_download_second
+        if: steps.combined_download_first.outcome != 'success'
+        continue-on-error: true
+        with:
+          name: 004-normal-core-ffmpeg9-dovi-candidate
+          path: ${{ runner.temp }}/combined-download
+      - name: Last exact candidate visibility retry after 5s
+        if: steps.combined_download_first.outcome != 'success' && steps.combined_download_second.outcome != 'success'
+        run: |
+          rm -rf "$RUNNER_TEMP/combined-download"
+          sleep 5
+      - uses: actions/download-artifact@v4
+        if: steps.combined_download_first.outcome != 'success' && steps.combined_download_second.outcome != 'success'
         with:
           name: 004-normal-core-ffmpeg9-dovi-candidate
           path: ${{ runner.temp }}/combined-download
