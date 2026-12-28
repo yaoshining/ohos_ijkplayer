@@ -1,0 +1,96 @@
+name: Hardware output exact artifact independent redownload
+on:
+  push:
+    branches: ['codex/hw-output-observation-redownload']
+    paths:
+      - '.github/workflows/hw-output-observation-redownload.yml'
+permissions:
+  contents: read
+  actions: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PYTHONNOUSERSITE: '1'
+  PRODUCER_SHA: e63da83d32c2ffd3bf2024fba2be16faeba5c1fa
+  ARTIFACT_ID: '18038413606'
+  RUN_ID: '52266975493'
+  ZIP_SHA: 378008081e38132eaafaad25b16842cbbe084ab12f5fa3366ec10704dffdba18
+  ARCHIVE_SHA: 48ba11197be56dacf2ea2ba0bf401c697bcc4b91dfb27e28946c8ed48a2f6139
+  MANIFEST_SHA: 12159cc5bf0dc668aef53086ae3d6532be1e72a4e3143d775e48b17f98c69a90
+jobs:
+  redownload:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Keep original exact candidate scripts and pinned SDK bootstrap
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$PRODUCER_SHA"
+          git diff --exit-code "$PRODUCER_SHA" -- tools/ffmpeg9 tools/phase18
+          git diff --exit-code 279aec9eb681bb8498f55237f70754eb7c3c1e87 -- tools/phase18
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config curl xz-utils
+      - name: Independently download exact immutable ZIP by artifact ID
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/exact-artifact"
+          cd "$RUNNER_TEMP/exact-artifact"
+          curl -fsSL --retry 4 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/yaoshining/ohos_ijkplayer/actions/artifacts/$ARTIFACT_ID" -o artifact.json
+          python3 - <<'PY'
+          import os,json
+          a=json.load(open('artifact.json'))
+          assert str(a['id']) == os.environ['ARTIFACT_ID']
+          assert str(a['workflow_run']['id']) == os.environ['RUN_ID']
+          assert a['workflow_run']['head_sha'] == os.environ['PRODUCER_SHA']
+          assert a['name']=='004-normal-core-ffmpeg9-dovi-candidate'
+          assert a['digest']=='sha256:'+os.environ['ZIP_SHA'] and not a['expired']
+          assert a['size_in_bytes']==29645930
+          print('exact artifact metadata producer/run/id/digest/size verified')
+          PY
+          curl -fsSL --retry 4 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/yaoshining/ohos_ijkplayer/actions/artifacts/$ARTIFACT_ID/zip" -o artifact.zip
+          echo "$ZIP_SHA  artifact.zip" | sha256sum --check
+          python3 - <<'PY'
+          import zipfile,tarfile,os,hashlib
+          from pathlib import Path
+          def digest(b): return hashlib.sha256(b).hexdigest()
+          with zipfile.ZipFile('artifact.zip') as z:
+              files=[x for x in z.infolist() if not x.is_dir()]
+              assert len(files)==2
+              tar=[x for x in files if x.filename.endswith('/004-normal-core-ffmpeg9-dovi-candidate.tar.gz') or x.filename=='004-normal-core-ffmpeg9-dovi-candidate.tar.gz']
+              meta=[x for x in files if x.filename.endswith('/manifest.json') or x.filename=='manifest.json']
+              assert len(tar)==len(meta)==1
+              archive=z.read(tar[0]); manifest=z.read(meta[0])
+              assert digest(archive)==os.environ['ARCHIVE_SHA']
+              assert digest(manifest)==os.environ['MANIFEST_SHA']
+              Path('artifact.tar.gz').write_bytes(archive)
+          dest=Path('verified-sdk')
+          dest.mkdir()
+          with tarfile.open('artifact.tar.gz') as t:
+              assert all(m.isfile() or m.isdir() for m in t.getmembers())
+              t.extractall(dest,filter='data')
+          assert (dest/'manifest.json').read_bytes()==manifest
+          print('actual ZIP/tar/outer+inner manifest hashes verified')
+          PY
+      - name: Bootstrap identical locked Phase18 target SDK only (no library rebuild)
+        run: |
+          set -euo pipefail
+          python3 -B tools/phase18/host_setup.py
+          python3 -B tools/phase18/bootstrap.py
+      - name: Rerun original downloaded target ELF, manifest, ABI and header gate
+        run: |
+          set -euo pipefail
+          python3 -B tools/ffmpeg9/verify-combined.py --sdk "$RUNNER_TEMP/exact-artifact/verified-sdk" --manifest-sha256 "$MANIFEST_SHA" --producer-commit "$PRODUCER_SHA" --ndk "$PWD/out/phase18-ci/sdk" | tee "$RUNNER_TEMP/hw-output-redownload-evidence.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hw-output-redownload-evidence
+          path: ${{ runner.temp }}/hw-output-redownload-evidence.txt
+          retention-days: 14
