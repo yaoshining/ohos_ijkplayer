@@ -27,6 +27,19 @@ jobs:
           test -f /usr/share/vulkan/icd.d/lvp_icd.json || test -f /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
       - name: Checkout exact producer libplacebo and apply three locked patches
         run: python3 tools/ffmpeg9/p7-mel-offscreen/prepare.py "$RUNNER_TEMP/libplacebo"
+      - name: Extract exact B candidate pack helper and verify Git blob
+        run: |
+          set -euo pipefail
+          git init --bare "$RUNNER_TEMP/b-pack-source.git"
+          git -C "$RUNNER_TEMP/b-pack-source.git" fetch --depth=1 --no-tags https://github.com/yaoshining/VidAll_Player.git d0429f2ba0e4972182026425c43d424d684c6c73
+          test "$(git -C "$RUNNER_TEMP/b-pack-source.git" rev-parse FETCH_HEAD)" = d0429f2ba0e4972182026425c43d424d684c6c73
+          git -C "$RUNNER_TEMP/b-pack-source.git" show FETCH_HEAD:native/patches/dolby-vision-next/mpv-v0.42.0-fel-chroma-interleave.patch > "$RUNNER_TEMP/b-pack.patch"
+          test "$(git hash-object "$RUNNER_TEMP/b-pack.patch")" = 87ac2704cc2a4ed30c25aeab1ca5dad1e2d79aea
+          mkdir "$RUNNER_TEMP/b-pack-extract"
+          git -C "$RUNNER_TEMP/b-pack-extract" init --quiet
+          git -C "$RUNNER_TEMP/b-pack-extract" apply --include=common/vidall_el_chroma_pack.h "$RUNNER_TEMP/b-pack.patch"
+          test "$(git hash-object "$RUNNER_TEMP/b-pack-extract/common/vidall_el_chroma_pack.h")" = 4ddea532a820419bcec6da114c1335fd673be97c
+          echo "Exact B helper Git blob 4ddea532a820419bcec6da114c1335fd673be97c"
       - name: Build real DOVI-enabled offscreen renderer
         run: |
           set -euo pipefail
@@ -43,5 +56,5 @@ jobs:
           vulkaninfo --summary
           cc -std=c11 -O2 -Wall -Wextra -Werror tools/ffmpeg9/p7-mel-offscreen/render.c $(pkg-config --cflags --libs libplacebo) -lm -o "$RUNNER_TEMP/p7-mel-render"
           "$RUNNER_TEMP/p7-mel-render"
-          cc -std=c11 -O2 -Wall -Wextra -Werror tools/ffmpeg9/p7-mel-offscreen/interleaved-chroma.c $(pkg-config --cflags --libs libplacebo) -lm -o "$RUNNER_TEMP/p7-fel-interleave"
+          cc -std=c11 -O2 -Wall -Wextra -Werror -I"$RUNNER_TEMP/b-pack-extract/common" tools/ffmpeg9/p7-mel-offscreen/interleaved-chroma.c $(pkg-config --cflags --libs libplacebo) -lm -o "$RUNNER_TEMP/p7-fel-interleave"
           "$RUNNER_TEMP/p7-fel-interleave"

@@ -14,6 +14,7 @@
 #include <libplacebo/renderer.h>
 #include <libplacebo/shaders/colorspace.h>
 #include <libplacebo/utils/upload.h>
+#include "vidall_el_chroma_pack.h"
 #define W 64
 #define H 64
 #define EL_MAX 48
@@ -63,10 +64,11 @@ static struct pl_dovi_metadata metadata(void)
 static void interleave_uv(uint16_t *dst,size_t ds,const uint16_t *u,const uint16_t *v,
                           size_t ss,int w,int h)
 {
-    for(int y=0;y<h;y++)for(int x=0;x<w;x++){
-        dst[(size_t)y*ds+2*x]=u[(size_t)y*ss+x];
-        dst[(size_t)y*ds+2*x+1]=v[(size_t)y*ss+x];
-    }
+    // Exact B candidate's helper emits tightly interleaved native 16-bit
+    // lanes; verify actual host input/output contract before Vulkan sampling.
+    CHECK(ds==(size_t)w*2);
+    CHECK(mp_el_pack_uv16((uint8_t *)dst,ds*(size_t)h*2,
+                        (const uint8_t *)u,ss*2,(const uint8_t *)v,ss*2,w,h));
 }
 static void upload(pl_gpu gpu,pl_tex *tex,struct pl_plane *plane,const void *data,
                    int w,int h,int stride,int components,int first,struct observed *o)
@@ -87,7 +89,7 @@ static void upload(pl_gpu gpu,pl_tex *tex,struct pl_plane *plane,const void *dat
     o->logical_upload_bytes+=(uint64_t)w*h*components*2;
 }
 static void render_sequence(pl_log log,pl_gpu gpu,pl_tex base,pl_fmt fbo_fmt,
-                            enum layout layout,bool lanczos,int ew,int eh,int shift,
+                            enum layout layout,bool lanczos,int ew,int eh,int shift,int tw,int th,
                             enum pl_chroma_location siting,struct observed *o)
 {
     pl_renderer rr=pl_renderer_create(log,gpu);
@@ -104,7 +106,7 @@ static void render_sequence(pl_log log,pl_gpu gpu,pl_tex base,pl_fmt fbo_fmt,
     params.skip_caching_single_frame=true;
     params.info_callback=observe;params.info_priv=o;
     const int cw=(ew+1)/2,ch=(eh+1)/2;
-    const int ys=ew+3,cs=cw+3,uvs=2*(cw+3); // padded odd-phased host row pitch
+    const int ys=ew+3,cs=cw+3,uvs=2*cw; // padded odd-phased host row pitch
     CHECK(ys<=STRIDE_MAX && uvs<=STRIDE_MAX);
     uint16_t y[STRIDE_MAX*EL_MAX],u[STRIDE_MAX*EL_MAX],
              v[STRIDE_MAX*EL_MAX],uv[STRIDE_MAX*EL_MAX];
@@ -130,7 +132,7 @@ static void render_sequence(pl_log log,pl_gpu gpu,pl_tex base,pl_fmt fbo_fmt,
         pl_tex tex[3]={0};
         struct pl_frame el={
             .num_planes=layout==INTERLEAVED?2:3,
-             .repr={.sys=PL_COLOR_SYSTEM_BT_2020_NC,.levels=PL_COLOR_LEVELS_FULL,
+             .repr={.sys=PL_COLOR_SYSTEM_BT_2020_NC,.levels=PL_COLOR_LEVELS_LIMITED,
                    .bits={.sample_depth=16,.color_depth=10,.bit_shift=shift}},
             .color=pl_color_space_hdr10,
         };
@@ -159,7 +161,7 @@ static void render_sequence(pl_log log,pl_gpu gpu,pl_tex base,pl_fmt fbo_fmt,
         // scene fields for measured same-frame peak. No delayed peak.
         image.color.hdr.max_pq_y=.65f+fi*.01f;
         image.color.hdr.avg_pq_y=.35f+fi*.01f;
-        pl_tex fbo=pl_tex_create(gpu,pl_tex_params(.format=fbo_fmt,.w=W,.h=H,
+        pl_tex fbo=pl_tex_create(gpu,pl_tex_params(.format=fbo_fmt,.w=tw,.h=th,
                            .renderable=true,.host_readable=true,.blit_dst=true,.storable=true));
         CHECK(fbo);
         struct pl_frame target={
@@ -206,13 +208,13 @@ static unsigned compare_pixels(const struct observed *a,const struct observed *b
     return diff;
 }
 static bool scenario(pl_log log,pl_gpu gpu,pl_tex base,pl_fmt fbo_fmt,bool lanczos,
-                     int ew,int eh,int shift,enum pl_chroma_location siting)
+                     int ew,int eh,int shift,int tw,int th,enum pl_chroma_location siting)
 {
     struct observed *a=calloc(1,sizeof(*a)),*b=calloc(1,sizeof(*b)),*no=calloc(1,sizeof(*no));
     CHECK(a&&b&&no);
-    render_sequence(log,gpu,base,fbo_fmt,PLANAR,lanczos,ew,eh,shift,siting,a);
-    render_sequence(log,gpu,base,fbo_fmt,INTERLEAVED,lanczos,ew,eh,shift,siting,b);
-    render_sequence(log,gpu,base,fbo_fmt,OMITTED,lanczos,ew,eh,shift,siting,no);
+    render_sequence(log,gpu,base,fbo_fmt,PLANAR,lanczos,ew,eh,shift,tw,th,siting,a);
+    render_sequence(log,gpu,base,fbo_fmt,INTERLEAVED,lanczos,ew,eh,shift,tw,th,siting,b);
+    render_sequence(log,gpu,base,fbo_fmt,OMITTED,lanczos,ew,eh,shift,tw,th,siting,no);
     float max,positive;
     unsigned diff=compare_pixels(a,b,&max),pos=compare_pixels(a,no,&positive);
     bool hdr_same=true;
@@ -226,8 +228,8 @@ static bool scenario(pl_log log,pl_gpu gpu,pl_tex base,pl_fmt fbo_fmt,bool lancz
     CHECK(pos>0 && positive>.001f);
     CHECK(a->uploads==FRAMES*3 && b->uploads==FRAMES*2 &&
           a->logical_upload_bytes==b->logical_upload_bytes);
-    printf("LAYOUT A/B scaler=%s EL=%dx%d bit-shift=%d channels=%d bit-diff=%u maxdiff=%.9g peak-bit-exact=%d positive-FEL-diff=%u max=%.9g dispatches=%u->%u plane-uploads=%u->%u same-logical-bytes=%llu\n",
-           lanczos?"lanczos":"bilinear",ew,eh,shift,FRAMES*COUNT,diff,max,hdr_same,pos,positive,
+    printf("LAYOUT A/B scaler=%s EL=%dx%d bit-shift=%d target=%dx%d channels=%d bit-diff=%u maxdiff=%.9g peak-bit-exact=%d positive-FEL-diff=%u max=%.9g dispatches=%u->%u plane-uploads=%u->%u same-logical-bytes=%llu\n",
+           lanczos?"lanczos":"bilinear",ew,eh,shift,tw,th,FRAMES*tw*th*4,diff,max,hdr_same,pos,positive,
            a->passes,b->passes,a->uploads,b->uploads,(unsigned long long)a->logical_upload_bytes);
     free(a);free(b);free(no);
     return !diff && hdr_same;
@@ -287,10 +289,11 @@ int main(void)
                              .sampleable=true,.initial_data=bl));
     CHECK(base);
     bool exact=true;
-    exact &= scenario(log,gpu,base,fbo,true,32,32,0,PL_CHROMA_LEFT);
-    exact &= scenario(log,gpu,base,fbo,true,34,30,0,PL_CHROMA_CENTER);
-    exact &= scenario(log,gpu,base,fbo,false,32,32,0,PL_CHROMA_LEFT);
-    exact &= scenario(log,gpu,base,fbo,true,32,32,6,PL_CHROMA_LEFT);
+    exact &= scenario(log,gpu,base,fbo,true,32,32,0,64,64,PL_CHROMA_LEFT);
+    exact &= scenario(log,gpu,base,fbo,true,34,30,0,64,64,PL_CHROMA_CENTER);
+    exact &= scenario(log,gpu,base,fbo,false,32,32,0,64,64,PL_CHROMA_LEFT);
+    exact &= scenario(log,gpu,base,fbo,true,32,32,6,64,64,PL_CHROMA_LEFT);
+    exact &= scenario(log,gpu,base,fbo,true,32,32,0,48,48,PL_CHROMA_LEFT);
     interleave_bench();
     pl_tex_destroy(gpu,&base);pl_vulkan_destroy(&vk);pl_log_destroy(&log);
     if(!exact){fprintf(stderr,"STOP: layout discrepancy; no quality-preserving target patch\n");return 1;}
