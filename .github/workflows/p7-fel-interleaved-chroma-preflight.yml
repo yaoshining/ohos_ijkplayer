@@ -1,0 +1,47 @@
+name: P7 FEL interleaved chroma offscreen semantic preflight
+on:
+  push:
+    branches: ['codex/p7-fel-interleaved-chroma-preflight']
+    paths:
+      - 'tools/ffmpeg9/p7-mel-offscreen/**'
+      - '.github/workflows/p7-fel-interleaved-chroma-preflight.yml'
+permissions:
+  contents: read
+jobs:
+  offscreen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare offscreen Mesa Vulkan and GLSL compiler
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config ninja-build glslang-dev spirv-tools libvulkan-dev mesa-vulkan-drivers vulkan-tools
+          python -m pip install meson==1.7.2 jinja2==3.1.6
+          test -f /usr/share/vulkan/icd.d/lvp_icd.json || test -f /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+      - name: Checkout exact producer libplacebo and apply three locked patches
+        run: python3 tools/ffmpeg9/p7-mel-offscreen/prepare.py "$RUNNER_TEMP/libplacebo"
+      - name: Build real DOVI-enabled offscreen renderer
+        run: |
+          set -euo pipefail
+          meson setup "$RUNNER_TEMP/lp-build" "$RUNNER_TEMP/libplacebo" --prefix="$RUNNER_TEMP/lp-install" --libdir=lib --buildtype=release --default-library=shared -Dprefer_static=true -Dvulkan=enabled -Dvk-proc-addr=enabled -Dglslang=enabled -Dshaderc=disabled -Ddovi=enabled -Dlibdovi=disabled -Dopengl=disabled -Dd3d11=disabled -Dlcms=disabled -Dunwind=disabled -Dxxhash=disabled -Ddemos=false -Dtests=false
+          meson compile -C "$RUNNER_TEMP/lp-build" -j 4
+          meson install -C "$RUNNER_TEMP/lp-build"
+      - name: Render MEL A/B and FEL positive control; fail if no real renderer
+        run: |
+          set -euo pipefail
+          export PKG_CONFIG_PATH="$RUNNER_TEMP/lp-install/lib/pkgconfig"
+          export LD_LIBRARY_PATH="$RUNNER_TEMP/lp-install/lib"
+          export VK_ICD_FILENAMES="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
+          test -n "$VK_ICD_FILENAMES"
+          vulkaninfo --summary
+          cc -std=c11 -O2 -Wall -Wextra -Werror tools/ffmpeg9/p7-mel-offscreen/render.c $(pkg-config --cflags --libs libplacebo) -lm -o "$RUNNER_TEMP/p7-mel-render"
+          "$RUNNER_TEMP/p7-mel-render"
+          cc -std=c11 -O2 -Wall -Wextra -Werror tools/ffmpeg9/p7-mel-offscreen/interleaved-chroma.c $(pkg-config --cflags --libs libplacebo) -lm -o "$RUNNER_TEMP/p7-fel-interleave"
+          "$RUNNER_TEMP/p7-fel-interleave"
