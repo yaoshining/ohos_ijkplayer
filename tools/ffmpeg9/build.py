@@ -200,7 +200,7 @@ def audit_elf(ndk, sdk):
                     if line.split()}
         exports = symbols("--defined-only")
         imports = symbols("--undefined-only")
-        check(not any(x.split("@")[0].startswith(("vidall_parse_peer_pin", "vidall_verify_peer_pin", "vidall_peer_pin", "reject_vidall_pin_query")) for x in exports | imports),
+        check(not any(x.split("@")[0].startswith(("vidall_parse_peer_pin", "vidall_verify_peer_pin", "vidall_peer_pin", "reject_vidall_pin_query", "vidall_query_pin_present")) for x in exports | imports),
               f"private TLS pin helper leaked: {name}")
         check(not any("smbc_" in x or "libsmbclient" in x for x in exports | imports),
               f"Samba symbol leakage: {name}")
