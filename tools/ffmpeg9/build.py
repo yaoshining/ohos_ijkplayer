@@ -129,7 +129,7 @@ def relocate_pkgconfig(sdk):
 def audit_cooperative_codec(root):
     # Presence only: compile-time binding, not actual decoder/scheduler runtime.
     codec = (root / "lib" / f"libavcodec.so.{LOCK['abi']['libavcodec'][0]}").read_bytes()
-    for marker in (b"ohcodec_async_receive\0", b"ohcodec_retry_pending\0", b"OHCodec progress wait:", b"OHCodec progress flush:"):
+    for marker in (b"ohcodec_async_receive\0", b"ohcodec_retry_pending\0", b"OHCodec progress wait:", b"OHCodec progress flush:", b"ohcodec_async_eof\0", b"ohcodec_perf_observation\0", b"OHCodec perf v1"):
         check(marker in codec, f"missing compiled cooperative codec marker {marker!r}")
     print("verified compiled cooperative OHCodec option/observation markers")
 
@@ -282,7 +282,7 @@ def build(args):
     evidence.mkdir()
     for name in ("source-inventory.json", "tls-inputs.json", "commands.json"):
         shutil.copyfile(out / name, evidence / name)
-    for name in ("sources.lock.json", "manual-edits.json", "eos-drain-edits.json", "cooperative-receive-edits.json", "port.py", "build.py"):
+    for name in ("sources.lock.json", "manual-edits.json", "eos-drain-edits.json", "cooperative-receive-edits.json", "perf-eof-edits.json", "port.py", "build.py"):
         shutil.copyfile(HERE / name, evidence / name)
     for name in ("config.h", "config_components.h", "libavcodec/bsf_list.c",
                  "libavformat/protocol_list.c"):

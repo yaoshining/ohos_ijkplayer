@@ -116,9 +116,16 @@ static int tracked_cond_destroy(pthread_cond_t *c) {
 #undef pthread_cond_destroy
 """
     harness = harness.replace("    bool locks_initialized;", "    bool locks_initialized;\n    unsigned mutex_cond_cnt;")
+    # Bind exact aggregate helper types/body for the migrated callback/token
+    # functions. Existing lifecycle tests leave the new option disabled.
+    # The exact ref-to-context slice above already includes OHCodecPerf.
+    harness = harness.replace("    int async_receive, retry_pending;", "    int async_receive, retry_pending;\n    int async_eof, perf_observation;\n    OHCodecPerf perf;")
+    harness = harness.replace("static void av_fifo_reset2(", "static size_t av_fifo_can_read(AVFifo *f) { return f ? f->count : 0; }\nstatic void av_fifo_reset2(")
+    perf_helpers = code[code.index("/* OHCodec perf v1:"):code.index("static void oh_decode_release(void *opaque")]
+
     marker = '#include "actual-ohdec.inc"'
     assert harness.count(marker) == 1
-    harness = harness.replace(marker, definitions + code_offsets + adapters + free + "\n" + init + restore + marker)
+    harness = harness.replace(marker, definitions + code_offsets + adapters + free + "\n" + init + restore + perf_helpers + marker)
     old_setup = """    ff_mutex_init(&e->s->input_mutex, NULL);
     ff_cond_init(&e->s->input_cond, NULL);
     ff_mutex_init(&e->s->output_mutex, NULL);
@@ -126,6 +133,31 @@ static int tracked_cond_destroy(pthread_cond_t *c) {
     assert harness.count(old_setup) == 1
     harness = harness.replace(old_setup, "    if (ff_pthread_init(e->s, mutex_cond_offsets) < 0) return -1;")
     code_test = """
+static int mode_perf_token_counts(void) {
+    struct env e;
+    if (env_start(&e, true) < 0) return 1;
+    e.s->perf_observation = 1;
+    oh_perf_reset(e.s, oh_decode_generation(e.s));
+    if (av_ohcodec_release_buffer(e.token, 1) || av_ohcodec_release_buffer(e.token, 1) != AVERROR(EALREADY))
+        return 1;
+    if (atomic_load(&e.s->perf.render_ok) != 1 || atomic_load(&e.s->perf.free_ok) || atomic_load(&e.s->perf.release_errors))
+        return 1;
+    oh_decode_close(&e.avctx);
+    env_release_token(&e);
+    if (env_start(&e, true) < 0) return 1;
+    e.s->perf_observation = 1;
+    oh_perf_reset(e.s, oh_decode_generation(e.s));
+    oh_decode_flush(&e.avctx);
+    if (av_ohcodec_release_buffer(e.token, 1) != AVERROR(ESTALE))
+        return 1;
+    if (atomic_load(&e.s->perf.render_ok) || atomic_load(&e.s->perf.free_ok) || atomic_load(&e.s->perf.release_errors))
+        return 1;
+    oh_decode_close(&e.avctx);
+    env_release_token(&e);
+    puts("PASS exact token aggregate counts once and rejects retired token without stale instrumentation");
+    return 0;
+}
+
 static int mode_partial_pthread_init(void) {
     for (int n = 0; n <= 4; n++) {
         OHCodecDecContext context = {0};
@@ -151,13 +183,13 @@ static int mode_partial_pthread_init(void) {
 }
 """
     harness = harness.replace("int main(", code_test + "\nint main(")
-    harness = harness.replace("    if (argc != 2) return 64;", '    if (argc != 2) return 64;\n    if (!strcmp(argv[1], "partial-pthread-init")) return mode_partial_pthread_init();')
+    harness = harness.replace("    if (argc != 2) return 64;", '    if (argc != 2) return 64;\n    if (!strcmp(argv[1], "partial-pthread-init")) return mode_partial_pthread_init();\n    if (!strcmp(argv[1], "perf-token-counts")) return mode_perf_token_counts();')
     c = work / "test.c"
     c.write_text(harness)
     exe = work / "test"
     subprocess.run(["clang", "-std=c11", "-g", "-fsanitize=address,undefined", "-DPHASE28",
                     "-I", str(out), str(c), "-pthread", "-o", str(exe)], check=True)
-    for case in ("partial-pthread-init", "stop-fail", "destroy-fail", "token-close-race", "callback-inflight-close",
+    for case in ("perf-token-counts", "partial-pthread-init", "stop-fail", "destroy-fail", "token-close-race", "callback-inflight-close",
                  "callback-after-close", "duplicate-close", "prepare-fail", "close-held-frame"):
         subprocess.run([str(exe), case], check=True, timeout=15,
                        env=dict(os.environ, ASAN_OPTIONS="detect_leaks=0",
