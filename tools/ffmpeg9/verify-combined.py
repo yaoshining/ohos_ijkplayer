@@ -33,7 +33,7 @@ def verify(root, pinned, producer, ndk):
     audit_pkgconfig(root)
     audit_cooperative_codec(root)
     mpv = (root / 'lib/libmpv.so').read_bytes()
-    for marker in (b'OHCodec asynchronous retry scheduler enabled', b'OHCodec cooperative retry disabled (no confirmed P7 BL/EL pair)', b'OHCodec ordinary receive synchronous; cooperative EOF scheduler enabled', b'vidall-perf-observation', b'VIDALL_PERF_V1 stage=decoder-avframe', b'VIDALL_PERF_V1 stage=decoder-delivery', b'VIDALL_PERF_V1 stage=vo-drop-before-draw', b'VIDALL_PERF_V1 stage=gpu-valid-submit', b'DV_PAIR reason=', b'DV_RENDER reason=', b'vidall-dovi-reshape', b'vidall-dovi-fel-nlq'):
+    for marker in (b'OHCodec asynchronous retry scheduler enabled', b'OHCodec cooperative retry disabled (no confirmed P7 BL/EL pair)', b'OHCodec ordinary receive synchronous; cooperative EOF scheduler enabled', b'vidall-perf-observation', b'VIDALL_PERF_V1 stage=decoder-avframe', b'VIDALL_PERF_V1 stage=decoder-delivery', b'VIDALL_PERF_V1 stage=vo-drop-before-draw', b'VIDALL_PERF_V1 stage=gpu-valid-submit', b'VIDALL_PERF_V2 stage=vo-draw-segments', b'VIDALL_PERF_V2 stage=lp-vulkan', b'VIDALL_PERF_V2 stage=lp-cache', b'VIDALL_PERF_V2 stage=lp-gpu-samples', b'DV_PAIR reason=', b'DV_RENDER reason=', b'vidall-dovi-reshape', b'vidall-dovi-fel-nlq'):
         check(marker in mpv, f'missing compiled mpv candidate marker {marker!r}')
     print('verified compiled cooperative scheduler and DV observation markers (not runtime)')
     audit_mpv_pc(root)
