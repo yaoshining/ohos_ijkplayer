@@ -151,6 +151,9 @@ def apply_port(source):
     check_sha(source / "libavcodec/ohdec.c", LOCK["cooperativeReceive"]["preFixOHDecSHA256"])
     for operation in json.loads((HERE / LOCK["cooperativeReceive"]["editFile"]).read_text()):
         replace(checked_path(source, operation["path"]), operation["before"], operation["after"])
+    check_sha(source / "libavcodec/ohdec.c", LOCK["perfEof"]["preFixOHDecSHA256"])
+    for operation in json.loads((HERE / LOCK["perfEof"]["editFile"]).read_text()):
+        replace(checked_path(source, operation["path"]), operation["before"], operation["after"])
     for library, version in LOCK["abi"].items():
         defs = (source / library / "version.h").read_text()
         major = source / library / "version_major.h"

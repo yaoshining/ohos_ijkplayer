@@ -60,5 +60,10 @@
     "preFixOHDecSHA256": "4a4075dd60c1a59eca6f45104fa91ff4f630d21463f82b3a1a776459a960ec2c",
     "editFile": "cooperative-receive-edits.json",
     "protocol": "ohcodec_async_receive v1; ohcodec_retry_pending readonly; verified consumer scheduler required"
+  },
+  "perfEof": {
+    "preFixOHDecSHA256": "d4324f9837343ca7d1253f0902a2afaa5dd814330db00b198d9f22476a3ffdd6",
+    "editFile": "perf-eof-edits.json",
+    "protocol": "ohcodec_async_eof v1 default0, ohcodec_perf_observation v1 default0; existing async receive unchanged"
   }
 }

@@ -1,0 +1,194 @@
+[
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "typedef struct OHCodecDecContext {",
+    "after": "#define OH_PERF_FIELDS(X) \\\n    X(packet_fetch) \\\n    X(au_accepted) \\\n    X(push_calls) \\\n    X(push_ok) \\\n    X(push_errors) \\\n    X(push_bytes) \\\n    X(eos_push) \\\n    X(parse_calls) \\\n    X(parse_errors) \\\n    X(hdr_us) \\\n    X(hdr_max_us) \\\n    X(dovi_us) \\\n    X(dovi_max_us) \\\n    X(push_us) \\\n    X(push_max_us) \\\n    X(input_callbacks) \\\n    X(input_enqueued) \\\n    X(input_highwater) \\\n    X(output_callbacks) \\\n    X(output_enqueued) \\\n    X(output_highwater) \\\n    X(output_frames) \\\n    X(output_eos) \\\n    X(output_attr_errors) \\\n    X(prepared) \\\n    X(prepared_discard) \\\n    X(prepare_errors) \\\n    X(render_ok) \\\n    X(free_ok) \\\n    X(release_errors) \\\n    X(release_us) \\\n    X(release_max_us)\n\ntypedef struct OHCodecPerf {\n#define OH_PERF_DECLARE(name) atomic_uint_fast64_t name;\n    OH_PERF_FIELDS(OH_PERF_DECLARE)\n#undef OH_PERF_DECLARE\n    bool initialized;\n    uint64_t epoch;\n    int64_t started_us;\n    int64_t pts_min, pts_max, pts_last;\n    uint64_t pts_valid, pts_equal, pts_backward;\n} OHCodecPerf;\n\ntypedef struct OHCodecDecContext {",
+    "note": "Private aggregate per-generation telemetry counters; no exported ABI"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    int async_receive;\n    int retry_pending;",
+    "after": "    int async_receive;\n    int perf_observation;\n    OHCodecPerf perf;\n    int retry_pending;",
+    "note": "Explicit disabled-by-default private option"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "static void oh_decode_release(void *opaque, uint8_t *data)\n{",
+    "after": "/* OHCodec perf v1: optional aggregate instrumentation. Relaxed counts are\n * asynchronous checkpoints, not a cross-thread atomic snapshot. Flush/close\n * snapshots run only after callback/token/receive admissions are drained.\n * No per-frame logging or media identifiers. */\n#define OH_PERF_INC(s, name) do { \\\n    if ((s)->perf_observation && (s)->perf.initialized) \\\n        atomic_fetch_add_explicit(&(s)->perf.name, 1, memory_order_relaxed); \\\n} while (0)\n#define OH_PERF_ADD(s, name, value) do { \\\n    if ((s)->perf_observation && (s)->perf.initialized) \\\n        atomic_fetch_add_explicit(&(s)->perf.name, (value), memory_order_relaxed); \\\n} while (0)\n\nstatic void oh_perf_max(atomic_uint_fast64_t *field, uint64_t value)\n{\n    uint_fast64_t observed = atomic_load_explicit(field, memory_order_relaxed);\n    while (value > observed &&\n           !atomic_compare_exchange_weak_explicit(field, &observed, value,\n                                                   memory_order_relaxed,\n                                                   memory_order_relaxed)) {}\n}\n\nstatic int64_t oh_perf_begin(OHCodecDecContext *s)\n{\n    return s->perf_observation && s->perf.initialized ? p27_monotonic_us() : -1;\n}\n\nstatic void oh_perf_duration(int64_t start, int64_t end,\n                             atomic_uint_fast64_t *total,\n                             atomic_uint_fast64_t *max)\n{\n    if (start < 0 || end < start)\n        return;\n    uint64_t delta = end - start;\n    atomic_fetch_add_explicit(total, delta, memory_order_relaxed);\n    oh_perf_max(max, delta);\n}\n\nstatic void oh_perf_reset(OHCodecDecContext *s, uint64_t epoch)\n{\n    if (!s->perf_observation)\n        return;\n    OHCodecPerf *p = &s->perf;\n    // Initialization/reset occurs before callbacks or after the active gate\n    // drains: no readers/writers are admitted during reset.\n#define OH_PERF_ZERO(name) atomic_init(&p->name, 0);\n    OH_PERF_FIELDS(OH_PERF_ZERO)\n#undef OH_PERF_ZERO\n    p->epoch = epoch;\n    p->started_us = p27_monotonic_us();\n    p->pts_valid = p->pts_equal = p->pts_backward = 0;\n    p->pts_min = p->pts_max = p->pts_last = AV_NOPTS_VALUE;\n    p->initialized = true;\n}\n\nstatic void oh_perf_report(AVCodecContext *avctx, const char *reason)\n{\n    OHCodecDecContext *s = avctx->priv_data;\n    OHCodecPerf *p = &s->perf;\n    if (!s->perf_observation || !p->initialized)\n        return;\n    int64_t now = p27_monotonic_us();\n    uint64_t elapsed = now >= p->started_us && p->started_us >= 0 ?\n                       now - p->started_us : 0;\n    // Report relative media span only; avoid overflow at corrupt PTS.\n    uint64_t span = p->pts_valid > 1 ?\n                    (uint64_t)p->pts_max - (uint64_t)p->pts_min : 0;\n    av_log(avctx, AV_LOG_INFO,\n           \"OHCodec perf v1 reason=%s epoch=%llu t_us=%lld elapsed_us=%llu async=%d \"\n           \"packet_fetch=%llu au_accepted=%llu push_calls=%llu push_ok=%llu push_errors=%llu push_bytes=%llu eos_push=%llu parse_calls=%llu parse_errors=%llu hdr_us=%llu hdr_max_us=%llu dovi_us=%llu dovi_max_us=%llu push_us=%llu push_max_us=%llu input_callbacks=%llu input_enqueued=%llu input_highwater=%llu output_callbacks=%llu output_enqueued=%llu output_highwater=%llu output_frames=%llu output_eos=%llu output_attr_errors=%llu prepared=%llu prepared_discard=%llu prepare_errors=%llu render_ok=%llu free_ok=%llu release_errors=%llu release_us=%llu release_max_us=%llu \"\n           \"pts_valid=%llu pts_equal=%llu pts_backward=%llu pts_span_us=%llu\\n\",\n           reason, (unsigned long long)p->epoch, (long long)now,\n           (unsigned long long)elapsed, s->async_receive,\n               (unsigned long long)atomic_load_explicit(&p->packet_fetch, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->au_accepted, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->push_calls, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->push_ok, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->push_errors, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->push_bytes, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->eos_push, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->parse_calls, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->parse_errors, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->hdr_us, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->hdr_max_us, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->dovi_us, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->dovi_max_us, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->push_us, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->push_max_us, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->input_callbacks, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->input_enqueued, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->input_highwater, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->output_callbacks, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->output_enqueued, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->output_highwater, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->output_frames, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->output_eos, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->output_attr_errors, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->prepared, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->prepared_discard, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->prepare_errors, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->render_ok, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->free_ok, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->release_errors, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->release_us, memory_order_relaxed),\n               (unsigned long long)atomic_load_explicit(&p->release_max_us, memory_order_relaxed),\n           (unsigned long long)p->pts_valid, (unsigned long long)p->pts_equal,\n           (unsigned long long)p->pts_backward, (unsigned long long)span);\n}\n\n/* Called by the serialized receive path only. A prepared AVFrame is not\n * necessarily returned to mpv: generic FFmpeg may discard flagged frames. */\nstatic void oh_perf_prepared(AVCodecContext *avctx, int64_t pts, bool discard)\n{\n    OHCodecDecContext *s = avctx->priv_data;\n    OHCodecPerf *p = &s->perf;\n    if (!s->perf_observation || !p->initialized)\n        return;\n    uint64_t n = atomic_fetch_add_explicit(&p->prepared, 1, memory_order_relaxed) + 1;\n    if (discard)\n        OH_PERF_INC(s, prepared_discard);\n    if (pts != AV_NOPTS_VALUE) {\n        if (!p->pts_valid) {\n            p->pts_min = p->pts_max = pts;\n        } else {\n            if (pts < p->pts_min) p->pts_min = pts;\n            if (pts > p->pts_max) p->pts_max = pts;\n            if (pts == p->pts_last) p->pts_equal++;\n            if (pts < p->pts_last) p->pts_backward++;\n        }\n        p->pts_last = pts;\n        p->pts_valid++;\n    }\n    if (!(n % 128))\n        oh_perf_report(avctx, \"checkpoint\");\n}\n\nstatic void oh_decode_release(void *opaque, uint8_t *data)\n{",
+    "note": "Bounded aggregate timing/counts and generation reset; default-off fast branch"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    s->queues_initialized = true;\n\n    ret = oh_decode_start(s, avctx);",
+    "after": "    s->queues_initialized = true;\n    oh_perf_reset(s, oh_decode_generation(s));\n\n    ret = oh_decode_start(s, avctx);",
+    "note": "Initialize after queues and before platform starts callbacks"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "            start_attempted = ref->start_attempted;\n            ff_mutex_unlock(&ref->gate);\n        }\n\n        OH_AVErrCode stop_err",
+    "after": "            start_attempted = ref->start_attempted;\n            ff_mutex_unlock(&ref->gate);\n            oh_perf_report(avctx, \"close\");\n        }\n\n        OH_AVErrCode stop_err",
+    "note": "Final close snapshot after admission gate drained"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    int ret = 0;\n    if (!s->eof_sent) {\n        ret = av_fifo_write(s->input_queue, &item, 1);\n        if (ret >= 0)\n            ff_cond_signal(&s->input_cond);\n    }",
+    "after": "    OH_PERF_INC(s, input_callbacks);\n    int ret = 0;\n    if (!s->eof_sent) {\n        ret = av_fifo_write(s->input_queue, &item, 1);\n        if (ret >= 0) {\n            OH_PERF_INC(s, input_enqueued);\n            if (s->perf_observation && s->perf.initialized)\n                oh_perf_max(&s->perf.input_highwater, av_fifo_can_read(s->input_queue));\n            ff_cond_signal(&s->input_cond);\n        }\n    }",
+    "note": "Count admitted input callback vs actual queue enqueue/highwater"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    int ret = av_fifo_write(s->output_queue, &item, 1);\n    if (ret >= 0)\n        ff_cond_signal(&s->output_cond);",
+    "after": "    OH_PERF_INC(s, output_callbacks);\n    int ret = av_fifo_write(s->output_queue, &item, 1);\n    if (ret >= 0) {\n        OH_PERF_INC(s, output_enqueued);\n        if (s->perf_observation && s->perf.initialized)\n            oh_perf_max(&s->perf.output_highwater, av_fifo_can_read(s->output_queue));\n        ff_cond_signal(&s->output_cond);\n    }",
+    "note": "Track accepted native output callback/queue independently from consumer"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    ref->active++;\n    dec = ref->dec;\n    ff_mutex_unlock(&ref->gate);\n\n    err = render ? OH_VideoDecoder_RenderOutputBuffer(dec, buffer->index)\n                 : OH_VideoDecoder_FreeOutputBuffer(dec, buffer->index);\n\n    ff_mutex_lock(&ref->gate);",
+    "after": "    ref->active++;\n    dec = ref->dec;\n    OHCodecDecContext *s = ref->attached->priv_data;\n    ff_mutex_unlock(&ref->gate);\n\n    int64_t perf_start = oh_perf_begin(s);\n    err = render ? OH_VideoDecoder_RenderOutputBuffer(dec, buffer->index)\n                 : OH_VideoDecoder_FreeOutputBuffer(dec, buffer->index);\n    if (perf_start >= 0)\n        oh_perf_duration(perf_start, p27_monotonic_us(), &s->perf.release_us, &s->perf.release_max_us);\n    if (err == AV_ERR_OK) {\n        if (render) OH_PERF_INC(s, render_ok);\n        else OH_PERF_INC(s, free_ok);\n    } else {\n        OH_PERF_INC(s, release_errors);\n    }\n\n    ff_mutex_lock(&ref->gate);",
+    "note": "Count admitted one-shot native render/free result, no stale token access; active protects context"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    if (err != AV_ERR_OK)\n        return ff_oh_err_to_ff_err(err);\n\n    if (attr.flags & AVCODEC_BUFFER_FLAGS_EOS) {",
+    "after": "    if (err != AV_ERR_OK) {\n        OH_PERF_INC(s, output_attr_errors);\n        return ff_oh_err_to_ff_err(err);\n    }\n\n    if (attr.flags & AVCODEC_BUFFER_FLAGS_EOS) {\n        OH_PERF_INC(s, output_eos);",
+    "note": "Distinguish native output attribute error and EOS"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    if (!s->got_stream_info) {\n        // This shouldn't happen",
+    "after": "    OH_PERF_INC(s, output_frames);\n    if (!s->got_stream_info) {\n        // This shouldn't happen",
+    "note": "Count non-EOS native output before frame wrapping"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    if (ret < 0)\n        av_frame_unref(frame);\n    return ret;\n}\n\nstatic int oh_decode_send_pkt",
+    "after": "    if (ret < 0) {\n        OH_PERF_INC(s, prepare_errors);\n        av_frame_unref(frame);\n    } else {\n        oh_perf_prepared(avctx, attr.pts, (frame->flags & AV_FRAME_FLAG_DISCARD) != 0);\n    }\n    return ret;\n}\n\nstatic int oh_decode_send_pkt",
+    "note": "Prepared frame count and aggregate PTS/discard status"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "        s->eof_sent = true;\n        av_fifo_reset2(s->input_queue);",
+    "after": "        s->eof_sent = true;\n        OH_PERF_INC(s, eos_push);\n        av_fifo_reset2(s->input_queue);",
+    "note": "Count successfully submitted terminal EOS separately"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    err = OH_VideoDecoder_PushInputBuffer(s->dec, input->index);\n    if (err != AV_ERR_OK) {\n        ret = ff_oh_err_to_ff_err(err);\n        av_log(avctx, AV_LOG_ERROR,\n               \"Push input buffer failed, %d, %s (size=%d flags=%u)\\n\",",
+    "after": "    OH_PERF_INC(s, push_calls);\n    int64_t perf_start = oh_perf_begin(s);\n    err = OH_VideoDecoder_PushInputBuffer(s->dec, input->index);\n    if (perf_start >= 0)\n        oh_perf_duration(perf_start, p27_monotonic_us(), &s->perf.push_us, &s->perf.push_max_us);\n    if (err != AV_ERR_OK) {\n        OH_PERF_INC(s, push_errors);\n        ret = ff_oh_err_to_ff_err(err);\n        av_log(avctx, AV_LOG_ERROR,\n               \"Push input buffer failed, %d, %s (size=%d flags=%u)\\n\",",
+    "note": "Measure actual ordinary native push latency and success/failure"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    // 首次成功提交才发布本AU快照；后续分片/重试不得重复入队。\n    ff_oh_hdr_commit(&s->hdr);",
+    "after": "    OH_PERF_INC(s, push_ok);\n    OH_PERF_ADD(s, push_bytes, n);\n    // 首次成功提交才发布本AU快照；后续分片/重试不得重复入队。\n    ff_oh_hdr_commit(&s->hdr);",
+    "note": "Count successful native pushes and bytes"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    } else {\n        av_packet_unref(&s->pkt);\n        ff_oh_hdr_finish(&s->hdr);\n    }",
+    "after": "    } else {\n        OH_PERF_INC(s, au_accepted);\n        av_packet_unref(&s->pkt);\n        ff_oh_hdr_finish(&s->hdr);\n    }",
+    "note": "Count complete AU only when final fragment successfully accepted"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "            if (s->pkt.size) {\n                s->feed_remaining_us = OH_DRAIN_TOTAL_WAIT_US;",
+    "after": "            if (s->pkt.size) {\n                OH_PERF_INC(s, packet_fetch);\n                OH_PERF_INC(s, parse_calls);\n                s->feed_remaining_us = OH_DRAIN_TOTAL_WAIT_US;",
+    "note": "Count actual retained nonempty packets, not EAGAIN or EOS"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "                ret = ff_oh_hdr_prepare(&s->hdr, avctx, s->pkt.data, s->pkt.size,\n                                         pts, generation);\n                if (ret >= 0)\n                    ret = oh_decode_parse_dovi(avctx, &s->pkt);\n                if (ret < 0) {",
+    "after": "                int64_t hdr_start = oh_perf_begin(s);\n                ret = ff_oh_hdr_prepare(&s->hdr, avctx, s->pkt.data, s->pkt.size,\n                                         pts, generation);\n                if (hdr_start >= 0)\n                    oh_perf_duration(hdr_start, p27_monotonic_us(), &s->perf.hdr_us, &s->perf.hdr_max_us);\n                if (ret >= 0) {\n                    int64_t dovi_start = oh_perf_begin(s);\n                    ret = oh_decode_parse_dovi(avctx, &s->pkt);\n                    if (dovi_start >= 0)\n                        oh_perf_duration(dovi_start, p27_monotonic_us(), &s->perf.dovi_us, &s->perf.dovi_max_us);\n                }\n                if (ret < 0) {\n                    OH_PERF_INC(s, parse_errors);",
+    "note": "Separate actual HDR prepare and RPU parse timings; never touch disabled timers"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "        ff_mutex_unlock(&ref->gate);\n    }\n\n    av_log(avctx, AV_LOG_INFO, \"P28_CODEC t=%\"PRId64\" op=flush-begin",
+    "after": "        ff_mutex_unlock(&ref->gate);\n        oh_perf_report(avctx, \"flush\");\n    }\n\n    av_log(avctx, AV_LOG_INFO, \"P28_CODEC t=%\"PRId64\" op=flush-begin",
+    "note": "Final old-generation snapshot after gate drained, before native flush"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    if (ref) {\n        ff_mutex_lock(&ref->gate);\n        ref->paused = false;",
+    "after": "    if (ref) {\n        oh_perf_reset(s, oh_decode_generation(s));\n        ff_mutex_lock(&ref->gate);\n        ref->paused = false;",
+    "note": "Fresh measurement generation before callbacks re-admitted"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    {\"ohcodec_retry_pending\", \"Latest EAGAIN requires hardware-progress retry\",",
+    "after": "    {\"ohcodec_perf_observation\", \"Opt in to aggregate OHCodec performance observations (v1)\",\n         OFFSET(perf_observation), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, VD},\n    {\"ohcodec_retry_pending\", \"Latest EAGAIN requires hardware-progress retry\",",
+    "note": "Private flag default false, no provider behavior changes"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    int async_receive;\n    int perf_observation;",
+    "after": "    int async_receive;\n    int async_eof;\n    int perf_observation;",
+    "note": "Separate terminal-only negotiated compatibility option"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    return s->async_receive ? OH_ASYNC_WAIT_US : OH_DRAIN_WAIT_SLICE_US;",
+    "after": "    return s->async_receive || (s->input_eof && s->async_eof) ?\n           OH_ASYNC_WAIT_US : OH_DRAIN_WAIT_SLICE_US;",
+    "note": "Two ms slices for all-through or explicit terminal-only mode; ordinary legacy untouched"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "            if (s->async_receive && !s->drain_error) {",
+    "after": "            if ((s->async_receive || s->async_eof) && !s->drain_error) {",
+    "note": "After native EOS both negotiated modes yield to consumers"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "        if (s->eof_sent) {\n            if (s->async_receive) {",
+    "after": "        if (s->eof_sent) {\n            if (s->async_receive || s->async_eof) {",
+    "note": "No synchronous blocking once negotiated terminal drain is active"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "            if (s->async_receive) {\n                s->retry_pending = 1;\n                s->retry_input++;",
+    "after": "            if (s->async_receive || (s->input_eof && s->async_eof)) {\n                s->retry_pending = 1;\n                s->retry_input++;",
+    "note": "Only explicit FFmpeg input EOF enables terminal-only EAGAIN status"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "    {\"ohcodec_perf_observation\", \"Opt in to aggregate OHCodec performance observations (v1)\",",
+    "after": "    {\"ohcodec_async_eof\", \"Opt in to cooperative terminal drain only (v1)\",\n         OFFSET(async_eof), AV_OPT_TYPE_BOOL, {.i64 = 0}, 0, 1, VD},\n    {\"ohcodec_perf_observation\", \"Opt in to aggregate OHCodec performance observations (v1)\",",
+    "note": "Preserve old boolean all-through semantics; separate default-off terminal-only bool"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "elapsed_us=%llu async=%d \"",
+    "after": "elapsed_us=%llu async=%d async_eof=%d \"",
+    "note": "Identify both handshake modes in diagnostic-only aggregate"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "           (unsigned long long)elapsed, s->async_receive,",
+    "after": "           (unsigned long long)elapsed, s->async_receive, s->async_eof,",
+    "note": "Log diagnostic option mode without altering existing progress marker"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "            av_log(avctx, AV_LOG_ERROR, \"GetOutputDescription failed\\n\");\n            return AVERROR_EXTERNAL;",
+    "after": "            av_log(avctx, AV_LOG_ERROR, \"GetOutputDescription failed\\n\");\n            OH_PERF_INC(s, prepare_errors);\n            return AVERROR_EXTERNAL;",
+    "note": "Count non-EOS frame preparation error before wrapping"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "            OH_AVFormat_Destroy(format);\n            return AVERROR_EXTERNAL;\n        }\n        OH_AVFormat_Destroy(format);\n        if (!s->got_stream_info)\n            return AVERROR_EXTERNAL;",
+    "after": "            OH_AVFormat_Destroy(format);\n            OH_PERF_INC(s, prepare_errors);\n            return AVERROR_EXTERNAL;\n        }\n        OH_AVFormat_Destroy(format);\n        if (!s->got_stream_info) {\n            OH_PERF_INC(s, prepare_errors);\n            return AVERROR_EXTERNAL;\n        }",
+    "note": "Count stream metadata preparation error explicitly"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "\"pts_valid=%llu pts_equal=%llu pts_backward=%llu pts_span_us=%llu\\n\",",
+    "after": "\"pts_valid=%llu pts_equal=%llu pts_backward=%llu pts_span_us=%llu \"\n           \"wait_calls=%llu wait_total_us=%llu wait_max_us=%llu input_retry=%llu output_retry=%llu output_wake=%llu\\n\",",
+    "note": "Attach existing wait aggregates to same diagnostic timing window"
+  },
+  {
+    "path": "libavcodec/ohdec.c",
+    "before": "           (unsigned long long)p->pts_backward, (unsigned long long)span);",
+    "after": "           (unsigned long long)p->pts_backward, (unsigned long long)span,\n           (unsigned long long)s->wait_calls, (unsigned long long)s->wait_total_us,\n           (unsigned long long)s->wait_max_us, (unsigned long long)s->retry_input,\n           (unsigned long long)s->retry_output, (unsigned long long)s->output_wakes);",
+    "note": "Serialize current receive wait totals without adding new timers"
+  }
+]

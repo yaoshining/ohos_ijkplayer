@@ -1,0 +1,28 @@
+name: Candidate-only OHCodec EOF/aggregate host preflight
+on:
+  push:
+    branches: ['codex/ffmpeg9-perf-host-preflight']
+permissions:
+  contents: read
+jobs:
+  exact-host:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Exact upstream and source port
+        run: |
+          set -euo pipefail
+          git init --bare "$RUNNER_TEMP/ffmpeg9-git"
+          git -C "$RUNNER_TEMP/ffmpeg9-git" fetch --depth=1 https://github.com/FFmpeg/FFmpeg.git 74e4393595cf2b5857f0da925c4e0dd74ea306e5
+          python3 -B tools/ffmpeg9/port.py --ffmpeg-git "$RUNNER_TEMP/ffmpeg9-git" --output "$RUNNER_TEMP/ffmpeg9-src"
+      - name: Exact EOF, aggregate and lifecycle source regressions
+        run: |
+          set -euo pipefail
+          python3 -B tools/ffmpeg9/test-eos-drain.py --source "$RUNNER_TEMP/ffmpeg9-src"
+          python3 -B tools/ffmpeg9/test-migrated-recovery.py --source "$RUNNER_TEMP/ffmpeg9-src"
