@@ -45,7 +45,7 @@
     ],
     "patchRepo": {
       "url": "https://github.com/yaoshining/VidAll_Player.git",
-      "commit": "93312bb4fa23c572faefa72eec9e4e6f8c4776cc",
+      "commit": "d0429f2ba0e4972182026425c43d424d684c6c73",
       "patches": [
         {
           "path": "native/patches/dolby-vision-next/mpv-v0.42.0-ohos-initial.patch",
@@ -135,6 +135,12 @@
           "path": "native/patches/dolby-vision-next/mpv-v0.42.0-fel-texture-reuse.patch",
           "gitBlob": "dee657b75ba4b27d836b8c91bf90f32e0c5b2813",
           "size": 16327,
+          "target": "mpv"
+        },
+        {
+          "path": "native/patches/dolby-vision-next/mpv-v0.42.0-fel-chroma-interleave.patch",
+          "gitBlob": "87ac2704cc2a4ed30c25aeab1ca5dad1e2d79aea",
+          "size": 21383,
           "target": "mpv"
         }
       ]
