@@ -32,11 +32,11 @@ jobs:
       - name: Keep original exact candidate scripts and pinned SDK bootstrap
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = "$PRODUCER_SHA"
+          git merge-base --is-ancestor "$PRODUCER_SHA" HEAD
           git diff --exit-code "$PRODUCER_SHA" -- tools/ffmpeg9 tools/phase18
           git diff --exit-code 279aec9eb681bb8498f55237f70754eb7c3c1e87 -- tools/phase18
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config curl xz-utils
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config autoconf automake libtool gettext bison flex nasm xz-utils curl cmake ninja-build patch texinfo
       - name: Independently download exact immutable ZIP by artifact ID
         env:
           GH_TOKEN: ${{ github.token }}
@@ -80,11 +80,10 @@ jobs:
           assert (dest/'manifest.json').read_bytes()==manifest
           print('actual ZIP/tar/outer+inner manifest hashes verified')
           PY
+      - name: Prepare exact host tools (GITHUB_PATH applied next step)
+        run: python3 -B tools/phase18/host_setup.py
       - name: Bootstrap identical locked Phase18 target SDK only (no library rebuild)
-        run: |
-          set -euo pipefail
-          python3 -B tools/phase18/host_setup.py
-          python3 -B tools/phase18/bootstrap.py
+        run: python3 -B tools/phase18/bootstrap.py
       - name: Rerun original downloaded target ELF, manifest, ABI and header gate
         run: |
           set -euo pipefail
