@@ -2,11 +2,7 @@ name: FFmpeg 9.1 + MPV 0.42 OHOS 联合候选
 on:
   pull_request:
     paths:
-      - 'tools/ffmpeg9/combined*'
-      - 'tools/ffmpeg9/build.py'
-      - 'tools/ffmpeg9/verify-sdk.py'
-      - 'tools/ffmpeg9/verify-combined.py'
-      - 'tools/ffmpeg9/test_hw_output_exports.py'
+      - 'tools/ffmpeg9/**'
       - '.github/workflows/ffmpeg9-combined.yml'
   workflow_dispatch:
 permissions:

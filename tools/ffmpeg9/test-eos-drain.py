@@ -85,7 +85,7 @@ def run(source):
             if perf:
                 (root / "perf-type.inc").write_text(text[text.index("#define OH_PERF_FIELDS"):text.index("typedef struct OHCodecDecContext")])
             exe = root / "smoke"
-            subprocess.run(["clang", "-std=c11", "-g", "-fsanitize=address,undefined",
+            subprocess.run(["clang", "-std=c11", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined",
                             *(["-DOLD_SOURCE"] if previous else []), *(["-DSCHED_SOURCE"] if cooperative else []), *(["-DPERF_SOURCE"] if perf else []), "-I", str(root),
                             str(HERE / "eos-drain-smoke.c"), "-pthread", "-o", str(exe)], check=True)
             for case in cases:

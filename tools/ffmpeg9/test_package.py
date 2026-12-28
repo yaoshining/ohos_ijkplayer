@@ -1,9 +1,20 @@
 """Packaging contract fixtures only; native ELF audit is a separate CI gate."""
+import os
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
-from build import canonicalize_runtime, relocate_pkgconfig, audit_pkgconfig, LOCK, LIBRARIES
+from build import clean_env, canonicalize_runtime, relocate_pkgconfig, audit_pkgconfig, LOCK, LIBRARIES
+
+
+class EnvironmentIsolation(unittest.TestCase):
+    def test_stale_ndk_paths_cannot_override_explicit_ndk(self):
+        inherited = {"OHOS_LLVM_BIN": "/stale/llvm/bin", "OHOS_SYSROOT": "/stale/sysroot",
+                     "PATH": "/usr/bin", "HOME": "/home/fixture"}
+        with patch.dict(os.environ, inherited, clear=True):
+            self.assertEqual(clean_env(), {"PATH": "/usr/bin", "HOME": "/home/fixture"})
+            self.assertEqual(dict(os.environ), inherited)
 
 
 class CandidatePackaging(unittest.TestCase):

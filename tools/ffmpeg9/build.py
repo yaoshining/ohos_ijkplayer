@@ -76,7 +76,8 @@ def clean_env():
     env = dict(os.environ)
     for key in tuple(env):
         if key in {"CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS", "CPATH", "LIBRARY_PATH",
-                   "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "SDKROOT", "MACOSX_DEPLOYMENT_TARGET"} or key.startswith("PKG_CONFIG"):
+                   "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH", "SDKROOT", "MACOSX_DEPLOYMENT_TARGET",
+                   "OHOS_LLVM_BIN", "OHOS_SYSROOT"} or key.startswith("PKG_CONFIG"):
             env.pop(key)
     return env
 
