@@ -39,6 +39,13 @@ int main(int argc, char **argv)
         avformat_network_deinit();
         return 1;
     }
+    if (!strncmp(argv[1], "tls://", 6)) {
+        avio_closep(&io);
+        av_dict_free(&opts);
+        avformat_network_deinit();
+        puts("actual direct TLS open succeeded");
+        return 0;
+    }
     ret = avio_read(io, payload, sizeof(payload));
     avio_closep(&io);
     av_dict_free(&opts);

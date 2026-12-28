@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from combined import EIGHT, PLAN, ARCHIVES, runtime_elf, audit_mpv_pc, audit_host_recovery_header, audit_hw_output_header
-from build import audit_elf, audit_pkgconfig, check, inventory, audit_cooperative_codec
+from build import audit_elf, audit_pkgconfig, check, inventory, audit_cooperative_codec, audit_tls_peer_pin_contract
 from port import check_sha, LOCK
 
 
@@ -20,7 +20,7 @@ def verify(root, pinned, producer, ndk):
           meta["source"]["mpvCommit"] == PLAN["mpv"]["commit"] and
           meta["source"]["libplaceboCommit"] == PLAN["libplacebo"]["commit"] and
           meta["source"]["patchCommit"] == PLAN["patchRepo"]["commit"], "source binding differs")
-    check(meta["source"]["tlsPeerPin"] == LOCK["tlsPeerPin"], "TLS peer pin source contract differs")
+    audit_tls_peer_pin_contract(meta["source"])
     check(meta["formalArtifactAllowed"] is False and meta["targetRuntimeVerified"] is False and
           meta["diagnosticInjection"] is False and meta["historicalToolchainIdentityProven"] is False,
           "candidate status differs")

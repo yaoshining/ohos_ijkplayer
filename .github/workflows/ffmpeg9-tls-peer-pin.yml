@@ -1,8 +1,5 @@
 name: Exact FFmpeg 9 GnuTLS leaf-pin host regression
 on:
-  push:
-    branches:
-      - codex/webdav-tls-pin-host-preflight
   pull_request:
     paths:
       - 'tools/ffmpeg9/**'
@@ -43,7 +40,7 @@ jobs:
             git -C "$GITHUB_WORKSPACE" rev-parse HEAD
             printf 'FFmpeg=%s\n' "$FFMPEG_COMMIT"
             printf 'hostGnuTLS=%s\n' "$(pkg-config --modversion gnutls)"
-            sha256sum "$RUNNER_TEMP/ffmpeg9-tls-pin-src/libavformat/tls_gnutls.c" "$RUNNER_TEMP/ffmpeg9-tls-pin-src/libavformat/http.c"
+            sha256sum "$RUNNER_TEMP/ffmpeg9-tls-pin-src/libavformat/tls_gnutls.c" "$RUNNER_TEMP/ffmpeg9-tls-pin-src/libavformat/http.c" "$RUNNER_TEMP/ffmpeg9-tls-pin-src/libavformat/tls.c"
             sha256sum "$RUNNER_TEMP/tls-peer-pin-report/tls-peer-pin-probe"
           } | tee "$RUNNER_TEMP/tls-peer-pin-report/source-binding.txt"
       - name: Actual HTTPS adversarial DER and no-redirect regression (loopback only)

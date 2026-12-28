@@ -100,5 +100,29 @@
     "before": "        if (status & GNUTLS_CERT_INVALID) {",
     "after": "        if ((status & GNUTLS_CERT_INVALID) || (pinned && status != 0)) {",
     "note": "pinned mode rejects all nonzero chain verification status"
+  },
+  {
+    "path": "libavformat/tls.c",
+    "before": "#include \"tls.h\"\n",
+    "after": "#include \"tls.h\"\n#include \"urldecode.h\"\n#include \"libavutil/opt.h\"\n",
+    "note": "TLS query reject only when private option present"
+  },
+  {
+    "path": "libavformat/tls.c",
+    "before": "int ff_tls_open_underlying(TLSShared *c, URLContext *parent, const char *uri, AVDictionary **options)\n",
+    "after": "/* The private GnuTLS pin must originate from the caller's option dictionary,\n * not a URI query. Reject both literal and percent-encoded key names before\n * parsing or opening any underlying network connection. Other backends and\n * ordinary query options retain their existing behavior. */\nstatic int reject_vidall_pin_query(TLSShared *c, const char *query)\n{\n    static const char name[] = \"vidall_peer_cert_sha256\";\n    char **pin = av_opt_ptr(c->class, c, name);\n\n    if (!pin)\n        return 0;\n    if (*pin)\n        return AVERROR(EINVAL);\n    for (const char *p = query + 1; *p;) {\n        size_t len = strcspn(p, \"=&\");\n        char decoded[3 * sizeof(name)];\n\n        if (len < sizeof(decoded) &&\n            ff_urldecode_len(decoded, sizeof(decoded), p, len, 1) >= 0 &&\n            !strcmp(decoded, name))\n            return AVERROR(EINVAL);\n        p += strcspn(p, \"&\");\n        if (*p)\n            p++;\n    }\n    return 0;\n}\n\nint ff_tls_open_underlying(TLSShared *c, URLContext *parent, const char *uri, AVDictionary **options)\n",
+    "note": "explicitly reject literal/encoded pin key before parser or socket"
+  },
+  {
+    "path": "libavformat/tls.c",
+    "before": "    if (p) {\n        ret = ff_parse_opts_from_query_string(c, p, 1);\n        if (ret < 0)\n            return ret;\n    }\n\n    if (c->listen",
+    "after": "    if (p) {\n        char **pin = av_opt_ptr(c->class, c, \"vidall_peer_cert_sha256\");\n        ret = reject_vidall_pin_query(c, p);\n        if (ret < 0) {\n            av_log(parent, AV_LOG_ERROR, \"Pinned TLS option must not originate in URI query\\n\");\n            return ret;\n        }\n        ret = ff_parse_opts_from_query_string(c, p, 1);\n        if (ret < 0)\n            return ret;\n        if (pin && *pin) {\n            av_log(parent, AV_LOG_ERROR, \"Pinned TLS option must not originate in URI query\\n\");\n            return AVERROR(EINVAL);\n        }\n    }\n\n    if (c->listen",
+    "note": "post-parse safety before any socket"
+  },
+  {
+    "path": "libavformat/tls_gnutls.c",
+    "before": "    ret = gnutls_certificate_allocate_credentials(&c->cred);\n    if (pinned && ret < 0) {",
+    "after": "    if (!pinned && c->vidall_peer_cert_sha256) {\n        av_log(h, AV_LOG_ERROR, \"Pinned TLS option changed after validation\\n\");\n        ret = AVERROR(EINVAL);\n        goto fail;\n    }\n\n    ret = gnutls_certificate_allocate_credentials(&c->cred);\n    if (pinned && ret < 0) {",
+    "note": "defensive late-pin check before handshake"
   }
 ]

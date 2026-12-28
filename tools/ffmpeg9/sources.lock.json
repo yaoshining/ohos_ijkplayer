@@ -72,7 +72,8 @@
     "editFile": "tls-peer-pin-edits.json",
     "preFixGitBlobs": {
       "libavformat/tls_gnutls.c": "c40c2cd7f35704d9599ddbae122db0a088e3a3f5",
-      "libavformat/http.c": "04ed992070456782dceaa01656cf650c8f1a6709"
+      "libavformat/http.c": "04ed992070456782dceaa01656cf650c8f1a6709",
+      "libavformat/tls.c": "3eab305f568c7f503e99c1bdefa982d256d3a9b9"
     },
     "backend": "GnuTLS",
     "fingerprint": "leaf DER SHA-256 lowercase hex",

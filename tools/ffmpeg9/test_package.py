@@ -1,11 +1,26 @@
 """Packaging contract fixtures only; native ELF audit is a separate CI gate."""
 import os
+import copy
 import tempfile
 import unittest
 from unittest.mock import patch
 from pathlib import Path
 
-from build import clean_env, canonicalize_runtime, relocate_pkgconfig, audit_pkgconfig, LOCK, LIBRARIES
+from build import audit_tls_peer_pin_contract, clean_env, canonicalize_runtime, relocate_pkgconfig, audit_pkgconfig, LOCK, LIBRARIES
+
+
+class TlsPeerPinContract(unittest.TestCase):
+    def test_json_types_are_exact(self):
+        source = {"tlsPeerPin": copy.deepcopy(LOCK["tlsPeerPin"])}
+        audit_tls_peer_pin_contract(source)
+        for version in (True, 1.0, "1", 2, None):
+            source["tlsPeerPin"]["version"] = version
+            with self.assertRaises(ValueError):
+                audit_tls_peer_pin_contract(source)
+        source["tlsPeerPin"] = copy.deepcopy(LOCK["tlsPeerPin"])
+        source["tlsPeerPin"]["unexpected"] = True
+        with self.assertRaises(ValueError):
+            audit_tls_peer_pin_contract(source)
 
 
 class EnvironmentIsolation(unittest.TestCase):

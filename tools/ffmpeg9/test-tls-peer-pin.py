@@ -58,6 +58,7 @@ class Server:
     def __init__(self, tls=None, redirect=None):
         owner = self
         self.requests = []
+        self.connections = 0
         self.redirect = redirect
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
@@ -74,14 +75,25 @@ class Server:
                 self.wfile.write(b"OK")
             def log_message(self, *_):
                 pass
-        self.http = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.http.daemon_threads = True
+        ctx = None
         self.scheme = "http"
         if tls:
             ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             ctx.load_cert_chain(*map(str, tls))
-            self.http.socket = ctx.wrap_socket(self.http.socket, server_side=True)
             self.scheme = "https"
+        class LocalServer(http.server.ThreadingHTTPServer):
+            def get_request(self):
+                sock, addr = super().get_request()
+                owner.connections += 1
+                if ctx:
+                    try:
+                        sock = ctx.wrap_socket(sock, server_side=True)
+                    except (OSError, ssl.SSLError):
+                        sock.close()
+                        raise
+                return sock, addr
+        self.http = LocalServer(("127.0.0.1", 0), Handler)
+        self.http.daemon_threads = True
         self.thread = threading.Thread(target=self.http.serve_forever, daemon=True)
         self.thread.start()
 
@@ -120,8 +132,9 @@ def main():
 
         env = {k: v for k, v in os.environ.items() if k.lower() not in {"http_proxy", "https_proxy", "all_proxy", "no_proxy"}}
         def verify(label, server, accepted, pin=fp, ca=approved[0], hostname="UGREEN",
-                   verify_flag="1", path="/media", url=None, expected_requests=None, external="-"):
+                   verify_flag="1", path="/media", url=None, expected_requests=None, external="-", expected_connections=None):
             counts = {s: len(s.requests) for s in (first,other,same_key,plain,redirect_plain,redirect_https,redirect_same)}
+            connections = {s: s.connections for s in counts}
             res = subprocess.run([str(probe), url or server.url + path,
                                   str(ca) if ca else "-", verify_flag, hostname, pin, external],
                                  capture_output=True, text=True, env=env, timeout=8)
@@ -133,6 +146,11 @@ def main():
             observed = {s: len(s.requests) - n for s,n in counts.items()}
             assert res.returncode == (0 if accepted else 1), (label, res.returncode, res.stdout, res.stderr)
             assert observed == expected, (label, "application requests", observed, expected)
+            if expected_connections is not None:
+                observed_connections = {s: s.connections - n for s,n in connections.items()}
+                wanted_connections = {s: 0 for s in counts}
+                wanted_connections.update(expected_connections)
+                assert observed_connections == wanted_connections, (label, "TCP connections", observed_connections, wanted_connections)
             print("PASS", label, "accepted=", accepted, "requests=", sum(observed.values()), flush=True)
 
         verify("approved exact DER+CA+hostname", first, True)
@@ -152,6 +170,17 @@ def main():
         verify("external socket rejected", first, False, external="1")
         verify("direct TLS listener query rejected", first, False, url=f"tls://127.0.0.1:{first.http.server_port}?listen=1")
         verify("DTLS mode rejected", first, False, url=f"dtls://127.0.0.1:{first.http.server_port}")
+        raw = f"tls://127.0.0.1:{first.http.server_port}"
+        verify("query-only wrong pin before TCP", first, False, pin="-",
+               url=raw + "?" + PIN + "=" + "0"*64, expected_connections={})
+        verify("query-only exact pin before TCP", first, False, pin="-",
+               url=raw + "?" + PIN + "=" + fp, expected_connections={})
+        verify("query-only percent-encoded key before TCP", first, False, pin="-",
+               url=raw + "?vidall%5Fpeer%5Fcert%5Fsha256=" + fp, expected_connections={})
+        verify("query-only percent-encoded value before TCP", first, False, pin="-",
+               url=raw + "?" + PIN + "=%30" + "0"*63, expected_connections={})
+        verify("ordinary direct TLS query still works", first, True, pin="-",
+               url=raw + "?tls_verify=1", expected_requests={}, expected_connections={first:1})
         # Ordinary existing verify semantics are untouched: no pin still accepts
         # trusted alternative leaves (and still rejects wrong host/default trust).
         verify("ordinary strict no pin", first, True, pin="-")
