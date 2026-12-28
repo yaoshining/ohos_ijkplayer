@@ -33,7 +33,7 @@ def verify(root, pinned, producer, ndk):
     audit_pkgconfig(root)
     audit_cooperative_codec(root)
     mpv = (root / 'lib/libmpv.so').read_bytes()
-    for marker in (b'OHCodec asynchronous retry scheduler enabled', b'DV_PAIR reason=', b'DV_RENDER reason=', b'vidall-dovi-reshape', b'vidall-dovi-fel-nlq'):
+    for marker in (b'OHCodec asynchronous retry scheduler enabled', b'OHCodec cooperative retry disabled (no confirmed P7 BL/EL pair)', b'DV_PAIR reason=', b'DV_RENDER reason=', b'vidall-dovi-reshape', b'vidall-dovi-fel-nlq'):
         check(marker in mpv, f'missing compiled mpv candidate marker {marker!r}')
     print('verified compiled cooperative scheduler and DV observation markers (not runtime)')
     audit_mpv_pc(root)

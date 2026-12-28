@@ -45,7 +45,7 @@
     ],
     "patchRepo": {
       "url": "https://github.com/yaoshining/VidAll_Player.git",
-      "commit": "c7d60c1715981819c16c0af991fa957e6e9d3b8c",
+      "commit": "98924c140ab274a36bfe13301aee31cbf7a9ca6a",
       "patches": [
         {
           "path": "native/patches/dolby-vision-next/mpv-v0.42.0-ohos-initial.patch",
@@ -93,6 +93,12 @@
           "path": "native/patches/dolby-vision-next/mpv-v0.42.0-ohcodec-cooperative-retry.patch",
           "gitBlob": "6ac424f978d3da7830ec5bcd2dde3bb957d79184",
           "size": 15802,
+          "target": "mpv"
+        },
+        {
+          "path": "native/patches/dolby-vision-next/mpv-v0.42.0-ohcodec-p7-scope.patch",
+          "gitBlob": "da5db109629f7974784ed82234e50d222eef2a58",
+          "size": 6491,
           "target": "mpv"
         }
       ]
