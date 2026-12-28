@@ -359,8 +359,8 @@ def runtime_elf(ndk, root):
             return {line.split()[0] for line in capture([str(ndk / "llvm/bin/llvm-nm"),
                     "-D", mode, "--format=posix", str(p)]).splitlines() if line.split()}
         exports, imports = symbols("--defined-only"), symbols("--undefined-only")
-        private_perf = sorted(sym for sym in exports | imports if sym.split("@")[0].startswith("pl_vidall_perf_"))
-        check(not private_perf, f"private libplacebo performance symbols leaked into dynamic ABI: {name}: {private_perf}")
+        private_perf = sorted(sym for sym in exports | imports if sym.split("@")[0].startswith(("pl_vidall_perf_", "mp_el_", "mp_vidall_el_upload_")))
+        check(not private_perf, f"private performance symbols leaked into dynamic ABI: {name}: {private_perf}")
         check(not any(re.search(r"(^|_)smbc_|libsmbclient", sym) for sym in exports | imports), f"Samba API leaked: {name}")
         providers[name] = {sym.replace("@@", "@") for sym in exports}
         requires[name] = {sym.replace("@@", "@") for sym in imports if SYMBOL_VERSION.search(sym)}
