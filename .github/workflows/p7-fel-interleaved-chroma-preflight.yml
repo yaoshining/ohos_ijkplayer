@@ -31,8 +31,8 @@ jobs:
         run: |
           set -euo pipefail
           git init --bare "$RUNNER_TEMP/b-pack-source.git"
-          git -C "$RUNNER_TEMP/b-pack-source.git" fetch --depth=1 --no-tags https://github.com/yaoshining/VidAll_Player.git d0429f2ba0e4972182026425c43d424d684c6c73
-          test "$(git -C "$RUNNER_TEMP/b-pack-source.git" rev-parse FETCH_HEAD)" = d0429f2ba0e4972182026425c43d424d684c6c73
+          git -C "$RUNNER_TEMP/b-pack-source.git" fetch --depth=1 --no-tags https://github.com/yaoshining/VidAll_Player.git d48ca16314aa2c21652068b4b604578a2f3fc703
+          test "$(git -C "$RUNNER_TEMP/b-pack-source.git" rev-parse FETCH_HEAD)" = d48ca16314aa2c21652068b4b604578a2f3fc703
           git -C "$RUNNER_TEMP/b-pack-source.git" show FETCH_HEAD:native/patches/dolby-vision-next/mpv-v0.42.0-fel-chroma-interleave.patch > "$RUNNER_TEMP/b-pack.patch"
           test "$(git hash-object "$RUNNER_TEMP/b-pack.patch")" = 87ac2704cc2a4ed30c25aeab1ca5dad1e2d79aea
           mkdir "$RUNNER_TEMP/b-pack-extract"
