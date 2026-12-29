@@ -36,17 +36,17 @@ def verify(root, pinned, producer, ndk):
     source_binding = json.loads((root / "evidence/source-binding.json").read_text())
     check(source_binding["lock"] == PLAN, "actual source binding differs")
     patch_inventory = [{k: row[k] for k in ("path", "gitBlob", "size", "target")} for row in source_binding["patches"]]
-    check(patch_inventory == PLAN["patchRepo"]["patches"] and len(patch_inventory) == 16,
+    check(patch_inventory == PLAN["patchRepo"]["patches"] and len(patch_inventory) == 17,
           "actual ordered source patch inventory differs")
-    check(not any("chroma-interleave" in row["path"] for row in patch_inventory),
-          "unverified packed chroma source present")
+    packed = [row for row in patch_inventory if "chroma-interleave" in row["path"]]
+    check(len(packed) == 1 and packed[0] == patch_inventory[-1] and
+          packed[0]["path"].endswith("/mpv-v0.42.0-fel-chroma-interleave.patch"),
+          "unexpected packed chroma candidate source placement")
     audit_pkgconfig(root)
     audit_cooperative_codec(root)
     mpv = (root / 'lib/libmpv.so').read_bytes()
-    for marker in (b'OHCodec asynchronous retry scheduler enabled', b'OHCodec cooperative retry disabled (no confirmed P7 BL/EL pair)', b'OHCodec ordinary receive synchronous; cooperative EOF scheduler enabled', b'vidall-perf-observation', b'VIDALL_PERF_V1 stage=decoder-avframe', b'VIDALL_PERF_V1 stage=decoder-delivery', b'VIDALL_PERF_V1 stage=vo-drop-before-draw', b'VIDALL_PERF_V1 stage=gpu-valid-submit', b'VIDALL_PERF_V2 stage=vo-draw-segments', b'VIDALL_PERF_V2 stage=lp-vulkan', b'VIDALL_PERF_V2 stage=lp-cache', b'VIDALL_PERF_V2 stage=lp-gpu-samples', b'VIDALL_PERF_V3 stage=software-el-upload', b'scope=vo-lifetime gpu_upload_completion=unavailable', b'pool_released_handles=', b'pool_storage_estimate_bytes=', b'DV_PAIR reason=', b'DV_RENDER reason=', b'vidall-dovi-reshape', b'vidall-dovi-fel-nlq'):
+    for marker in (b'OHCodec asynchronous retry scheduler enabled', b'OHCodec cooperative retry disabled (no confirmed P7 BL/EL pair)', b'OHCodec ordinary receive synchronous; cooperative EOF scheduler enabled', b'vidall-perf-observation', b'VIDALL_PERF_V1 stage=decoder-avframe', b'VIDALL_PERF_V1 stage=decoder-delivery', b'VIDALL_PERF_V1 stage=vo-drop-before-draw', b'VIDALL_PERF_V1 stage=gpu-valid-submit', b'VIDALL_PERF_V2 stage=vo-draw-segments', b'VIDALL_PERF_V2 stage=lp-vulkan', b'VIDALL_PERF_V2 stage=lp-cache', b'VIDALL_PERF_V2 stage=lp-gpu-samples', b'VIDALL_PERF_V3 stage=software-el-upload', b'scope=vo-lifetime gpu_upload_completion=unavailable', b'pool_released_handles=', b'pool_storage_estimate_bytes=', b'packed_frames=', b'packed_source_chroma_planes=', b'packed_uploads=', b'packed_preupload_fallbacks=', b'packed_upload_failures=', b'packed_copy_bytes=', b'packed_filter_precision_fallbacks=', b'packed_layout_fallbacks=', b'packed_scratch_fallbacks=', b'packed_copy_calls=', b'packed_copy_total_ns=', b'packed_copy_max_ns=', b'DV_PAIR reason=', b'DV_RENDER reason=', b'vidall-dovi-reshape', b'vidall-dovi-fel-nlq'):
         check(marker in mpv, f'missing compiled mpv candidate marker {marker!r}')
-    check(b'packed_frames=' not in mpv and b'packed_uploads=' not in mpv,
-          'unverified packed chroma markers in combined binary')
     print('verified compiled cooperative scheduler and DV observation markers (not runtime)')
     audit_mpv_pc(root)
     check(meta['hostRecovery'] == audit_host_recovery_header(ndk, root), "preserve-host public ABI manifest differs")
