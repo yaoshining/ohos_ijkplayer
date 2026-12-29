@@ -1,6 +1,6 @@
 # FFmpeg 9.1 OHOS / Dolby Vision 候选 SDK
 
-当前交付为下文 **Consolidated verified-source candidate**；各独立候选章节仅保留历史验证证据，不应作为当前 SDK 来源或二进制混装依据。
+正式主线交付为下文 **Consolidated verified-source candidate** 及其修正；本独立实验分支仅在正式主线上增量验证 P7 FEL 无损 CbCr 交错，不表示正式版本已采用该策略。各历史候选的源码/二进制不得混装。
 
 此独立入口不改写 FFmpeg 8 基线、旧库/历史证据或生产安装。目标为 ARM64 真实新 ABI，延续正常核心的 no-Samba 配置：Player 自己处理 SMB，FFmpeg 保持 GnuTLS/HTTP/HLS 和兼容的 SMB 初始化符号。上游 `dovi_split` 能拆分 P7 NAL，不代表硬解增强层、RPU 色彩还原或原生 DV 输出已经验收。
 
@@ -126,3 +126,12 @@ B cumulative source `1f85c87dabc7e60eccdde373faad2831ef59354a` updates only the 
 ## WebDAV strict TLS exact leaf identity (candidate)
 
 The GnuTLS-only private `vidall_peer_cert_sha256` AVOption takes exactly 64 lowercase hex digits for the actual leaf certificate DER SHA-256. Pin mode **adds** exact leaf verification after the ordinary CA-chain and hostname checks; it never disables either check. The client must use explicit CA, `tls_verify=1`, a supported HTTPS transport, the original exact resource URL and no redirects. No pin means existing upstream behavior. The pin is dictionary-only; literal and percent-encoded URI query pin names are rejected before any socket. Reject malformed/empty pin, unsupported transport/listen/external/DTLS, absent/failed CA, hostname/chain failure, missing leaf, mismatched or renewed certificate, and redirect to another URL/protocol before a new socket. The app must provide an explicitly approved source-specific leaf DER fingerprint and trust file without changing global TLS policy. Host proof is actual pinned upstream FF9+GnuTLS, using synthetic loopback certificates only; deployed OHOS target acceptance remains separate. No other playback policy, native ABI or Dolby source changes.
+
+
+## 独立 P7 FEL 无损 CbCr 交错增量（本分支）
+
+This candidate starts from exact delivered master `9d692400f37c05ea04368de8e7c4dc75f6934e90`, retaining the strict GnuTLS leaf pin, actual hardware output observation ABI and verified 16-source baseline. B exact source `d48ca16314aa2c21652068b4b604578a2f3fc703`; actual hosted [source gate 52454730302/job162269045958](https://github.com/yaoshining/VidAll_Player/actions/runs/52454730302/job/162269045958) passed all 17 applied patches and prior runtime host regressions. Seventeenth patch `87ac2704cc2a4ed30c25aeab1ca5dad1e2d79aea` (21,383 bytes) is byte-identical to the previous independent experiment, all first sixteen blobs unchanged. No FFmpeg, TLS, libplacebo, hardware evidence, track, quality, RPU, current-frame peak, FEL or 4K60 policy change. Actual current baseline device P7 FEL 174/240 Pad, 239/240 TV, full 240 pairs/natural EOF. Candidate aims to reduce duplicate chroma sampling; no claim of target speed gain until separately authorized controlled runtime measurement. Fresh 8-library build and real re-download will enforce all combined source/ABI/TLS checks plus the twelve packed V3 binary markers and exactly one last packed patch. Preserve all earlier artifacts. No merge/sign/install/release.
+
+### Historical exact offscreen semantic evidence (unchanged packed patch)
+
+The earlier patch `87ac2704cc2a4ed30c25aeab1ca5dad1e2d79aea` and helper `4ddea532a820419bcec6da114c1335fd673be97c` had actual [offscreen proof 52301676037/job161749849930](https://github.com/yaoshining/ohos_ijkplayer/actions/runs/52301676037/job/161749849930): real locked libplacebo Vulkan llvmpipe, five limited-range 10-bit scenarios / 224,256 float channels bit-identical, current peak and scene bit-exact; positive actual NLQ residual vs omitted; Lanczos dispatch15→12/3 frames with equal bytes, Hermite downscale dispatch21→18, bilinear no reduction. Exact packing applies only on narrow known native-endian 10-bit planar host-pointer software EL/R16→RG16 format/equal precision/geometry/Lanczos and Hermite/same-frame peak on OHOS Vulkan, bounded2×4MiB callback-owned leases with no new wait, planar fallback/quarantine retained. This evidence concerns semantic equivalence, not target throughput. Repeat exact helper preflight from new B source on isolated scratch branch.
