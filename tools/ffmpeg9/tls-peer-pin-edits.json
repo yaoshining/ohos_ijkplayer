@@ -1,0 +1,128 @@
+[
+  {
+    "path": "libavformat/tls_gnutls.c",
+    "before": "#include <gnutls/x509.h>\n",
+    "after": "#include <gnutls/x509.h>\n#include <gnutls/crypto.h>\n",
+    "note": "GnuTLS SHA256 API"
+  },
+  {
+    "path": "libavformat/tls_gnutls.c",
+    "before": "    TLSShared tls_shared;\n    gnutls_session_t session;",
+    "after": "    TLSShared tls_shared;\n    char *vidall_peer_cert_sha256;\n    gnutls_session_t session;",
+    "note": "private GnuTLS option"
+  },
+  {
+    "path": "libavformat/tls_gnutls.c",
+    "before": "static int tls_open(URLContext *h, const char *uri, int flags, AVDictionary **options)\n",
+    "after": "/* Pinning is an additional leaf-DER identity check, never a trust bypass. */\nstatic int vidall_parse_peer_pin(URLContext *h, const char *uri, uint8_t expected[32])\n{\n    TLSContext *c = h->priv_data;\n    TLSShared *s = &c->tls_shared;\n    const char *pin = c->vidall_peer_cert_sha256;\n\n    if (!pin)\n        return 0;\n    if (!s->verify || !s->ca_file || !*s->ca_file || s->listen ||\n        s->external_sock || s->is_dtls || strchr(uri, '?') ||\n        strlen(pin) != 64) {\n        av_log(h, AV_LOG_ERROR, \"Invalid pinned TLS client configuration\\n\");\n        return AVERROR(EINVAL);\n    }\n    for (int i = 0; i < 32; i++) {\n        unsigned int value = 0;\n        for (int n = 0; n < 2; n++) {\n            char ch = pin[2 * i + n];\n            unsigned int digit;\n            if (ch >= '0' && ch <= '9')\n                digit = ch - '0';\n            else if (ch >= 'a' && ch <= 'f')\n                digit = ch - 'a' + 10;\n            else {\n                av_log(h, AV_LOG_ERROR, \"Invalid pinned TLS fingerprint format\\n\");\n                return AVERROR(EINVAL);\n            }\n            value = (value << 4) | digit;\n        }\n        expected[i] = value;\n    }\n    return 1;\n}\n\nstatic int vidall_verify_peer_pin(URLContext *h, const gnutls_datum_t *cert_list,\n                                  unsigned int cert_list_size, const uint8_t expected[32])\n{\n    uint8_t actual[32];\n    unsigned int difference = 0;\n\n    if (!cert_list || !cert_list_size || !cert_list[0].data || !cert_list[0].size ||\n        gnutls_hash_fast(GNUTLS_DIG_SHA256, cert_list[0].data,\n                         cert_list[0].size, actual) < 0) {\n        av_log(h, AV_LOG_ERROR, \"Unable to obtain pinned TLS leaf fingerprint\\n\");\n        return AVERROR(EIO);\n    }\n    for (int i = 0; i < 32; i++)\n        difference |= actual[i] ^ expected[i];\n    if (difference) {\n        av_log(h, AV_LOG_ERROR, \"Pinned TLS leaf fingerprint mismatch\\n\");\n        return AVERROR(EIO);\n    }\n    return 0;\n}\n\nstatic int tls_open(URLContext *h, const char *uri, int flags, AVDictionary **options)\n",
+    "note": "strict parser and exact leaf DER hash"
+  },
+  {
+    "path": "libavformat/tls_gnutls.c",
+    "before": "    int have_cert_pkey = 0;\n    int ret;\n\n    ff_gnutls_init();\n\n    if (!s->external_sock) {",
+    "after": "    int have_cert_pkey = 0;\n    uint8_t expected_pin[32];\n    int ret, pinned;\n\n    ff_gnutls_init();\n\n    pinned = vidall_parse_peer_pin(h, uri, expected_pin);\n    if (pinned < 0) {\n        ret = pinned;\n        goto fail;\n    }\n\n    if (!s->external_sock) {",
+    "note": "reject malformed config before transport"
+  },
+  {
+    "path": "libavformat/tls_gnutls.c",
+    "before": "    gnutls_certificate_allocate_credentials(&c->cred);\n    if (s->ca_file) {\n        ret = gnutls_certificate_set_x509_trust_file(c->cred, s->ca_file, GNUTLS_X509_FMT_PEM);\n        if (ret < 0)\n            av_log(h, AV_LOG_ERROR, \"%s\\n\", gnutls_strerror(ret));\n    }",
+    "after": "    ret = gnutls_certificate_allocate_credentials(&c->cred);\n    if (pinned && ret < 0) {\n        ret = AVERROR(EIO);\n        goto fail;\n    }\n    if (s->ca_file) {\n        ret = gnutls_certificate_set_x509_trust_file(c->cred, s->ca_file, GNUTLS_X509_FMT_PEM);\n        if (ret < 0)\n            av_log(h, AV_LOG_ERROR, \"%s\\n\", gnutls_strerror(ret));\n        if (pinned && ret <= 0) {\n            av_log(h, AV_LOG_ERROR, \"Unable to load pinned TLS CA file\\n\");\n            ret = AVERROR(EIO);\n            goto fail;\n        }\n    }",
+    "note": "pinned explicit CA count must be positive"
+  },
+  {
+    "path": "libavformat/tls_gnutls.c",
+    "before": "        gnutls_x509_crt_init(&cert);\n        cert_list = gnutls_certificate_get_peers(c->session, &cert_list_size);\n        gnutls_x509_crt_import(cert, cert_list, GNUTLS_X509_FMT_DER);\n        ret = gnutls_x509_crt_check_hostname(cert, s->host);\n        gnutls_x509_crt_deinit(cert);",
+    "after": "        cert_list = gnutls_certificate_get_peers(c->session, &cert_list_size);\n        if (pinned && (!cert_list || !cert_list_size || !cert_list[0].data ||\n                       !cert_list[0].size || !s->host || !*s->host)) {\n            av_log(h, AV_LOG_ERROR, \"Missing pinned TLS peer identity\\n\");\n            ret = AVERROR(EIO);\n            goto fail;\n        }\n        ret = gnutls_x509_crt_init(&cert);\n        if (pinned && ret < 0) {\n            ret = AVERROR(EIO);\n            goto fail;\n        }\n        ret = gnutls_x509_crt_import(cert, cert_list, GNUTLS_X509_FMT_DER);\n        if (pinned && ret < 0) {\n            gnutls_x509_crt_deinit(cert);\n            ret = AVERROR(EIO);\n            goto fail;\n        }\n        ret = gnutls_x509_crt_check_hostname(cert, s->host);\n        gnutls_x509_crt_deinit(cert);",
+    "note": "pinned peer and hostname import must prove identity"
+  },
+  {
+    "path": "libavformat/tls_gnutls.c",
+    "before": "            ret = AVERROR(EIO);\n            goto fail;\n        }\n    }\n\n    return 0;\nfail:\n    if (cert)",
+    "after": "            ret = AVERROR(EIO);\n            goto fail;\n        }\n        if (pinned &&\n            (ret = vidall_verify_peer_pin(h, cert_list, cert_list_size, expected_pin)) < 0)\n            goto fail;\n    }\n\n    return 0;\nfail:\n    if (cert)",
+    "note": "pin after chain/hostname before application"
+  },
+  {
+    "path": "libavformat/tls_gnutls.c",
+    "before": "    TLS_COMMON_OPTIONS(TLSContext, tls_shared),\n    { NULL }",
+    "after": "    TLS_COMMON_OPTIONS(TLSContext, tls_shared),\n    { \"vidall_peer_cert_sha256\", \"Require an exact TLS client leaf DER SHA-256\",\n      offsetof(TLSContext, vidall_peer_cert_sha256), AV_OPT_TYPE_STRING, { .str = NULL }, 0, 0, TLS_OPTFL },\n    { NULL }",
+    "note": "private GnuTLS option only; DTLS rejected"
+  },
+  {
+    "path": "libavformat/http.c",
+    "before": "static int http_open_cnx_internal(URLContext *h, AVDictionary **options)\n",
+    "after": "/* Keep the GnuTLS-only pin scoped to the original HTTPS resource. */\nstatic const AVDictionaryEntry *vidall_peer_pin(const AVDictionary *options)\n{\n    return av_dict_get(options, \"vidall_peer_cert_sha256\", NULL, AV_DICT_MATCH_CASE);\n}\n\nstatic int http_open_cnx_internal(URLContext *h, AVDictionary **options)\n",
+    "note": "pin presence helper"
+  },
+  {
+    "path": "libavformat/http.c",
+    "before": "                 path1, sizeof(path1), s->location);\n    if (strpbrk(hostname, \"\\r\\n\"))",
+    "after": "                 path1, sizeof(path1), s->location);\n    if (vidall_peer_pin(s->chained_options) &&\n        (strcmp(proto, \"https\") || strcmp(s->location, s->uri))) {\n        av_log(h, AV_LOG_ERROR, \"Pinned TLS request cannot change URL or protocol\\n\");\n        return AVERROR(EINVAL);\n    }\n    if (strpbrk(hostname, \"\\r\\n\"))",
+    "note": "reject downgrade/origin change before socket"
+  },
+  {
+    "path": "libavformat/http.c",
+    "before": "    cached = redirect_cache_get(s);\n    if (cached) {\n        if (redirects++ >= s->max_redirects) {",
+    "after": "    cached = redirect_cache_get(s);\n    if (cached) {\n        if (vidall_peer_pin(s->chained_options) || redirects++ >= s->max_redirects) {",
+    "note": "reject cached redirects"
+  },
+  {
+    "path": "libavformat/http.c",
+    "before": "    if (is_redirect(s->http_code) && s->new_location) {\n        /* url moved, get next */\n        ffurl_closep(&s->hd);\n        if (redirects++ >= s->max_redirects) {",
+    "after": "    if (is_redirect(s->http_code) && s->new_location) {\n        /* url moved, get next */\n        ffurl_closep(&s->hd);\n        if (vidall_peer_pin(s->chained_options) || redirects++ >= s->max_redirects) {",
+    "note": "reject new redirects before new socket"
+  },
+  {
+    "path": "libavformat/http.c",
+    "before": "    av_dict_copy(options, s->chained_options, 0);\n\n    cur_auth_type",
+    "after": "    ret = av_dict_copy(options, s->chained_options, 0);\n    if (ret < 0 && vidall_peer_pin(s->chained_options))\n        goto fail;\n\n    cur_auth_type",
+    "note": "preserve pin on retry allocation failure"
+  },
+  {
+    "path": "libavformat/http.c",
+    "before": "    int port1, port2;\n\n    if (!h->prot ||",
+    "after": "    int port1, port2;\n    const AVDictionaryEntry *old_pin = vidall_peer_pin(s->chained_options);\n    const AVDictionaryEntry *new_pin = opts ? vidall_peer_pin(*opts) : NULL;\n\n    if ((old_pin || new_pin) &&\n        (!old_pin || (new_pin && strcmp(old_pin->value, new_pin->value)) ||\n         strcmp(uri, s->uri))) {\n        av_log(h, AV_LOG_ERROR, \"Pinned TLS request cannot reuse a different URL or identity\\n\");\n        return AVERROR(EINVAL);\n    }\n\n    if (!h->prot ||",
+    "note": "reused HTTP cannot change URL or introduce pin late"
+  },
+  {
+    "path": "libavformat/http.c",
+    "before": "    HTTPContext *s = h->priv_data;\n    int ret;\n\n    if( s->seekable == 1 )",
+    "after": "    HTTPContext *s = h->priv_data;\n    int ret;\n    const AVDictionaryEntry *pin = options ? vidall_peer_pin(*options) : NULL;\n\n    if (pin) {\n        const AVClass *tls_class = avio_protocol_get_class(\"tls\");\n        if (s->listen || !av_strstart(uri, \"https://\", NULL) || !tls_class ||\n            !av_opt_find(&tls_class, \"vidall_peer_cert_sha256\", NULL, 0, AV_OPT_SEARCH_FAKE_OBJ)) {\n            av_log(h, AV_LOG_ERROR, \"Pinned TLS requires a supported HTTPS client\\n\");\n            return AVERROR(EINVAL);\n        }\n    }\n\n    if( s->seekable == 1 )",
+    "note": "fail closed HTTP/listener/unsupported TLS backend"
+  },
+  {
+    "path": "libavformat/http.c",
+    "before": "    if (options)\n        av_dict_copy(&s->chained_options, *options, 0);\n\n    if (s->headers) {",
+    "after": "    if (options) {\n        ret = av_dict_copy(&s->chained_options, *options, 0);\n        if (ret < 0 && pin)\n            goto bail_out;\n    }\n\n    if (s->headers) {",
+    "note": "assert pinned chained options copied"
+  },
+  {
+    "path": "libavformat/tls_gnutls.c",
+    "before": "        if (status & GNUTLS_CERT_INVALID) {",
+    "after": "        if ((status & GNUTLS_CERT_INVALID) || (pinned && status != 0)) {",
+    "note": "pinned mode rejects all nonzero chain verification status"
+  },
+  {
+    "path": "libavformat/tls.c",
+    "before": "#include \"tls.h\"\n",
+    "after": "#include \"tls.h\"\n#include \"urldecode.h\"\n#include \"libavutil/opt.h\"\n",
+    "note": "TLS query reject only when private option present"
+  },
+  {
+    "path": "libavformat/tls.c",
+    "before": "int ff_tls_open_underlying(TLSShared *c, URLContext *parent, const char *uri, AVDictionary **options)\n",
+    "after": "/* The private GnuTLS pin must originate from the caller's option dictionary,\n * not a URI query. Reject both literal and percent-encoded key names before\n * parsing or opening any underlying network connection. Other backends and\n * ordinary query options retain their existing behavior. */\nstatic int vidall_query_pin_present(TLSShared *c)\n{\n    const char *name = \"vidall_peer_cert_sha256\";\n    uint8_t *pin = NULL;\n    int ret;\n\n    if (!av_opt_find(c, name, NULL, 0, 0))\n        return 0;\n    ret = av_opt_get(c, name, AV_OPT_ALLOW_NULL, &pin);\n    if (ret >= 0)\n        ret = pin != NULL;\n    av_free(pin);\n    return ret;\n}\n\nstatic int reject_vidall_pin_query(TLSShared *c, const char *query)\n{\n    static const char name[] = \"vidall_peer_cert_sha256\";\n    int ret;\n\n    if (!av_opt_find(c, name, NULL, 0, 0))\n        return 0;\n    ret = vidall_query_pin_present(c);\n    if (ret < 0)\n        return ret;\n    if (ret)\n        return AVERROR(EINVAL);\n    for (const char *p = query + 1; *p;) {\n        size_t len = strcspn(p, \"=&\");\n        char decoded[3 * sizeof(name)];\n\n        if (len < sizeof(decoded) &&\n            ff_urldecode_len(decoded, sizeof(decoded), p, len, 1) >= 0 &&\n            !strcmp(decoded, name))\n            return AVERROR(EINVAL);\n        p += strcspn(p, \"&\");\n        if (*p)\n            p++;\n    }\n    return 0;\n}\n\nint ff_tls_open_underlying(TLSShared *c, URLContext *parent, const char *uri, AVDictionary **options)\n",
+    "note": "explicitly reject literal/encoded pin key before parser or socket"
+  },
+  {
+    "path": "libavformat/tls.c",
+    "before": "    if (p) {\n        ret = ff_parse_opts_from_query_string(c, p, 1);\n        if (ret < 0)\n            return ret;\n    }\n\n    if (c->listen",
+    "after": "    if (p) {\n        ret = reject_vidall_pin_query(c, p);\n        if (ret < 0) {\n            av_log(parent, AV_LOG_ERROR, \"Pinned TLS option must not originate in URI query\\n\");\n            return ret;\n        }\n        ret = ff_parse_opts_from_query_string(c, p, 1);\n        if (ret < 0)\n            return ret;\n        ret = vidall_query_pin_present(c);\n        if (ret < 0)\n            return ret;\n        if (ret) {\n            av_log(parent, AV_LOG_ERROR, \"Pinned TLS option must not originate in URI query\\n\");\n            return AVERROR(EINVAL);\n        }\n    }\n\n    if (c->listen",
+    "note": "post-parse safety before any socket"
+  },
+  {
+    "path": "libavformat/tls_gnutls.c",
+    "before": "    ret = gnutls_certificate_allocate_credentials(&c->cred);\n    if (pinned && ret < 0) {",
+    "after": "    if (!pinned && c->vidall_peer_cert_sha256) {\n        av_log(h, AV_LOG_ERROR, \"Pinned TLS option changed after validation\\n\");\n        ret = AVERROR(EINVAL);\n        goto fail;\n    }\n\n    ret = gnutls_certificate_allocate_credentials(&c->cred);\n    if (pinned && ret < 0) {",
+    "note": "defensive late-pin check before handshake"
+  }
+]

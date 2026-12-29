@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from build import SDK_ID, LIBRARIES, audit_elf, audit_pkgconfig, inventory, check, audit_cooperative_codec
+from build import SDK_ID, LIBRARIES, audit_elf, audit_pkgconfig, inventory, check, audit_cooperative_codec, audit_tls_peer_pin, audit_tls_peer_pin_contract
 from port import LOCK, check_sha
 
 
@@ -20,6 +20,7 @@ def verify(sdk, manifest_sha256, ndk, producer_commit=None):
     check(meta["source"]["ffmpegCommit"] == LOCK["upstream"]["commit"] and
           meta["source"]["version"] == LOCK["upstream"]["version"] and meta["abi"] == LOCK["abi"],
           "wrong FFmpeg source or ABI")
+    audit_tls_peer_pin_contract(meta["source"])
     check(meta["formalArtifactAllowed"] is False and meta["targetRuntimeVerified"] is False
           and meta["diagnosticInjection"] is False, "candidate status changed unexpectedly")
     check(not any(p.is_symlink() for p in sdk.rglob("*")), "candidate SDK contains a symlink")
@@ -33,6 +34,7 @@ def verify(sdk, manifest_sha256, ndk, producer_commit=None):
           "candidate six-library binding is incomplete")
     audit_pkgconfig(sdk)
     audit_cooperative_codec(sdk)
+    audit_tls_peer_pin(sdk)
     if ndk is not None:
         check(audit_elf(ndk, sdk) == json.loads((sdk / "evidence/ELF-REPORT.json").read_text()),
               "candidate ELF evidence differs")

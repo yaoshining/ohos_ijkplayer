@@ -158,7 +158,25 @@ def audit_pkgconfig(sdk):
     print("pkg-config verified all 6 exact versions, include directories and SONAME paths")
 
 
+def audit_tls_peer_pin_contract(source):
+    check(json.dumps(source["tlsPeerPin"], sort_keys=True, separators=(",", ":"), allow_nan=False) ==
+          json.dumps(LOCK["tlsPeerPin"], sort_keys=True, separators=(",", ":"), allow_nan=False),
+          "TLS peer pin source contract differs")
+
+
+def audit_tls_peer_pin(root):
+    # Static marker capability only; actual protocol regression is a separate
+    # real FFmpeg/GnuTLS host gate, not a target TLS runtime claim.
+    fmt = (root / "lib" / f"libavformat.so.{LOCK['abi']['libavformat'][0]}").read_bytes()
+    for marker in (b"vidall_peer_cert_sha256\0", b"Invalid pinned TLS client configuration",
+                   b"Pinned TLS leaf fingerprint mismatch", b"Pinned TLS requires a supported HTTPS client",
+                   b"Pinned TLS request cannot change URL or protocol", b"Pinned TLS option must not originate in URI query"):
+        check(marker in fmt, f"missing compiled TLS leaf pin marker {marker!r}")
+    print("verified compiled GnuTLS exact leaf pin capability markers")
+
+
 def audit_elf(ndk, sdk):
+    audit_tls_peer_pin(sdk)
     rows, provides, requires = [], {}, {}
     for name in sorted(LIBRARIES):
         path = sdk / "lib" / name
@@ -182,6 +200,8 @@ def audit_elf(ndk, sdk):
                     if line.split()}
         exports = symbols("--defined-only")
         imports = symbols("--undefined-only")
+        check(not any(x.split("@")[0].startswith(("vidall_parse_peer_pin", "vidall_verify_peer_pin", "vidall_peer_pin", "reject_vidall_pin_query", "vidall_query_pin_present")) for x in exports | imports),
+              f"private TLS pin helper leaked: {name}")
         check(not any("smbc_" in x or "libsmbclient" in x for x in exports | imports),
               f"Samba symbol leakage: {name}")
         provides[name] = {s.replace("@@", "@") for s in exports}
@@ -283,7 +303,7 @@ def build(args):
     evidence.mkdir()
     for name in ("source-inventory.json", "tls-inputs.json", "commands.json"):
         shutil.copyfile(out / name, evidence / name)
-    for name in ("sources.lock.json", "manual-edits.json", "eos-drain-edits.json", "cooperative-receive-edits.json", "perf-eof-edits.json", "port.py", "build.py"):
+    for name in ("sources.lock.json", "manual-edits.json", "eos-drain-edits.json", "cooperative-receive-edits.json", "perf-eof-edits.json", "tls-peer-pin-edits.json", "port.py", "build.py"):
         shutil.copyfile(HERE / name, evidence / name)
     for name in ("config.h", "config_components.h", "libavcodec/bsf_list.c",
                  "libavformat/protocol_list.c"):
@@ -314,7 +334,7 @@ def build(args):
         "schemaVersion": 1, "id": SDK_ID, "producer": "ohos_ijkplayer",
         "producerCommit": producer_commit, "targetAbi": "arm64-v8a",
         "source": {"version": LOCK["upstream"]["version"], "ffmpegCommit": LOCK["upstream"]["commit"],
-                   "legacyRecovery": LOCK["legacy"]},
+                   "legacyRecovery": LOCK["legacy"], "tlsPeerPin": LOCK["tlsPeerPin"]},
         "abi": LOCK["abi"], "formalArtifactAllowed": False,
         "diagnosticInjection": False, "targetRuntimeVerified": False,
         "libraries": libraries, "files": inventory(sdk),

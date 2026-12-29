@@ -154,6 +154,18 @@ def apply_port(source):
     check_sha(source / "libavcodec/ohdec.c", LOCK["perfEof"]["preFixOHDecSHA256"])
     for operation in json.loads((HERE / LOCK["perfEof"]["editFile"]).read_text()):
         replace(checked_path(source, operation["path"]), operation["before"], operation["after"])
+    # The TLS pin is a separately scoped port; check the exact pre-edit upstream
+    # files, then apply only the locked contexts. No change to other TLS backends.
+    tls_pin = LOCK["tlsPeerPin"]
+    for rel, expected in tls_pin["preFixGitBlobs"].items():
+        path = checked_path(source, rel)
+        actual = subprocess.check_output(["git", "hash-object", str(path)], text=True).strip()
+        if actual != expected:
+            raise ValueError(f"TLS pin pre-fix Git blob differs: {rel}")
+    for operation in json.loads((HERE / tls_pin["editFile"]).read_text()):
+        if operation["path"] not in tls_pin["preFixGitBlobs"]:
+            raise ValueError("TLS pin edit escapes exact source scope")
+        replace(checked_path(source, operation["path"]), operation["before"], operation["after"])
     for library, version in LOCK["abi"].items():
         defs = (source / library / "version.h").read_text()
         major = source / library / "version_major.h"
