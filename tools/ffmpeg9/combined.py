@@ -36,6 +36,9 @@ HOST_RECOVERY_HEADER = "include/mpv/host_recovery_api.h"
 HW_OUTPUT_HEADER = "include/mpv/host_hw_output_api.h"
 HW_OUTPUT_ABI = 0x00010000
 HW_OUTPUT_EXPORTS = {"mpv_host_hw_output_control_v1", "mpv_host_hw_output_snapshot_v1"}
+DV_OUTPUT_HEADER = "include/mpv/host_dv_output_api.h"
+DV_OUTPUT_ABI = 0x00010000
+DV_OUTPUT_EXPORTS = {"mpv_host_dv_output_snapshot_v1"}
 
 
 def gitstore(root, name, item):
@@ -284,6 +287,7 @@ def build_mpv(out, phase, src, sdk, jobs):
     check((installed / "include/mpv/ohcodec_terminal.h").is_file(), "terminal ABI header missing")
     audit_host_recovery_header(ndk, installed, src / "mpv/common/host_recovery_api.h")
     audit_hw_output_header(ndk, installed, src / "mpv/common/host_hw_output_api.h")
+    audit_dv_output_header(ndk, installed, src / "mpv/common/host_dv_output_api.h")
     return installed, plprefix
 
 
@@ -403,6 +407,61 @@ def require_hw_output_exports(name, exports, imports):
           f"unresolved hardware output observation import: {name}")
 
 
+def audit_dv_output_header(ndk, root, source_header=None):
+    header = root / DV_OUTPUT_HEADER
+    check(header.is_file() and not header.is_symlink(), "missing versioned DV output ABI header")
+    check(capture(["git", "hash-object", str(header)]).strip() == PLAN["dolbyVisionOutputABI"]["headerGitBlob"],
+          "DV output ABI header Git identity differs")
+    if source_header is not None:
+        check(source_header.is_file() and sha(source_header) == sha(header),
+              "installed DV output header not from compiled source")
+    probe = """
+#include <stddef.h>
+#include <stdint.h>
+#include <mpv/client.h>
+#include <mpv/host_dv_output_api.h>
+#define SAME_TYPE(fn, type) _Generic(&(fn), type: 1, default: 0)
+_Static_assert(MPV_HOST_DV_OUTPUT_ABI_VERSION == 0x00010000u, "DV output ABI v1");
+_Static_assert(sizeof(mpv_host_dv_output_record) == 56, "DV output record size");
+_Static_assert(offsetof(mpv_host_dv_output_record, size) == 0 &&
+               offsetof(mpv_host_dv_output_record, abi_version) == 4 &&
+               offsetof(mpv_host_dv_output_record, session_id) == 8 &&
+               offsetof(mpv_host_dv_output_record, load_generation) == 16 &&
+               offsetof(mpv_host_dv_output_record, surface_generation) == 24 &&
+               offsetof(mpv_host_dv_output_record, observation_epoch) == 32 &&
+               offsetof(mpv_host_dv_output_record, submit_serial) == 40 &&
+               offsetof(mpv_host_dv_output_record, flags) == 48 &&
+               offsetof(mpv_host_dv_output_record, output_range) == 52, "record offsets");
+_Static_assert(MPV_HOST_DV_RPU_APPLIED == 1 && MPV_HOST_DV_EL_ATTACHED == 2 &&
+               MPV_HOST_DV_FEL_APPLIED == 4 && MPV_HOST_DV_EL_RESIDUAL_INACTIVE == 8, "observation flags");
+_Static_assert(MPV_HOST_DV_RANGE_UNKNOWN == 0 && MPV_HOST_DV_RANGE_SDR == 1 &&
+               MPV_HOST_DV_RANGE_HDR10 == 2 && MPV_HOST_DV_RANGE_HLG == 3, "range values");
+_Static_assert(SAME_TYPE(mpv_host_dv_output_snapshot_v1,
+               int (*)(struct mpv_handle *, mpv_host_dv_output_record *)), "snapshot signature");
+"""
+    command = [str(ndk / "llvm/bin/clang"), "--target=aarch64-linux-ohos",
+               "--sysroot=" + str(ndk / "sysroot"), "-I" + str(root / "include"),
+               "-x", "c", "-std=c11", "-Werror", "-fsyntax-only", "-"]
+    subprocess.run(command, input=probe, text=True, check=True)
+    print("actual ARM64 DV output observation ABI v1 layout and signature compiled; runtime pending")
+    return {"abiVersion": DV_OUTPUT_ABI, "header": DV_OUTPUT_HEADER,
+            "headerSHA256": sha(header), "exports": sorted(DV_OUTPUT_EXPORTS),
+            "recordBytes": 56, "headerGitBlob": PLAN["dolbyVisionOutputABI"]["headerGitBlob"],
+            "targetRuntimeVerified": False}
+
+
+def require_dv_output_exports(name, exports, imports):
+    names = {sym.split("@")[0] for sym in exports}
+    imported = {sym.split("@")[0] for sym in imports}
+    observed = {sym for sym in names if sym.startswith("mpv_host_dv_output_")}
+    check(observed == (DV_OUTPUT_EXPORTS if name == "libmpv.so" else set()),
+          f"unexpected DV output observation exports {name}: {sorted(observed)}")
+    leaked = {sym for sym in names | imported if sym.startswith("mp_dv_output_")}
+    check(not leaked, f"internal DV output observation ABI leaked {name}: {sorted(leaked)}")
+    check(not any(sym.startswith("mpv_host_dv_output_") for sym in imported),
+          f"unresolved DV output observation import: {name}")
+
+
 def runtime_elf(ndk, root):
     result = []
     providers, requires = {}, {}
@@ -424,6 +483,7 @@ def runtime_elf(ndk, root):
                     "-D", mode, "--format=posix", str(p)]).splitlines() if line.split()}
         exports, imports = symbols("--defined-only"), symbols("--undefined-only")
         require_hw_output_exports(name, exports, imports)
+        require_dv_output_exports(name, exports, imports)
         private_perf = sorted(sym for sym in exports | imports if sym.split("@")[0].startswith(("pl_vidall_perf_", "mp_el_", "mp_vidall_el_upload_")))
         check(not private_perf, f"private performance symbols leaked into dynamic ABI: {name}: {private_perf}")
         check(not any(re.search(r"(^|_)smbc_|libsmbclient", sym) for sym in exports | imports), f"Samba API leaked: {name}")
@@ -464,6 +524,7 @@ def package(out, phase, sdk, installed, plprefix):
     shutil.copytree(installed / "include/mpv", target / "include/mpv")
     host_recovery = audit_host_recovery_header(ndk, target, out / "sources/mpv/common/host_recovery_api.h")
     hw_output = audit_hw_output_header(ndk, target, out / "sources/mpv/common/host_hw_output_api.h")
+    dv_output = audit_dv_output_header(ndk, target, out / "sources/mpv/common/host_dv_output_api.h")
     pc = installed / "lib/pkgconfig/mpv.pc"
     check(pc.is_file(), "MPV pkg-config missing")
     rawpc = pc.read_text()
@@ -526,6 +587,7 @@ def package(out, phase, sdk, installed, plprefix):
         "abi": base_manifest["abi"], "ffmpegSdkManifestSHA256": sha(sdk / "manifest.json"),
         "hostRecovery": host_recovery,
         "hardwareOutputObservation": hw_output,
+        "dolbyVisionOutputObservation": dv_output,
         "libraries": [r for r in files if r["path"] in {f"lib/{name}" for name in EIGHT}],
         "files": files, "deviceAcceptanceStatus": "pending", "historicalToolchainIdentityProven": False,
         "completeSupplyChainCertification": False,
