@@ -33,6 +33,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends build-essential pkg-config autoconf automake libtool gettext bison flex nasm xz-utils curl cmake ninja-build patch texinfo
           python3 -B -m py_compile tools/ffmpeg9/combined.py tools/ffmpeg9/verify-combined.py
           python3 -B -m unittest discover -s tools/ffmpeg9 -p 'test_hw_output_exports.py'
+          python3 -B -m unittest discover -s tools/ffmpeg9 -p 'test_dv_output_exports.py'
       - name: Phase18 固定 host 工具
         run: python3 -B tools/phase18/host_setup.py
       - name: Phase18 固定来源、目标 overlay 与离线 Rust 工具链
