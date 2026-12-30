@@ -1,0 +1,57 @@
+name: Independent exact FFmpeg 9 scoped HTTPS direct media host preflight
+on:
+  push:
+    branches: ['codex/webdav-ignore-direct-media-host-preflight']
+    paths: ['tools/webdav-host-preflight/**', '.github/workflows/webdav-direct-media-host-preflight.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  FFMPEG_COMMIT: 74e4393595cf2b5857f0da925c4e0dd74ea306e5
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  actual-direct-media:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Exact reviewed FFmpeg9 TLS source with direct media demuxers
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libgnutls28-dev openssl ffmpeg
+          git init --bare "$RUNNER_TEMP/ffmpeg9-git"
+          git -C "$RUNNER_TEMP/ffmpeg9-git" fetch --depth=1 https://github.com/FFmpeg/FFmpeg.git "$FFMPEG_COMMIT"
+          python3 -B tools/ffmpeg9/port.py --ffmpeg-git "$RUNNER_TEMP/ffmpeg9-git" --output "$RUNNER_TEMP/ffmpeg9-direct-src"
+          mkdir "$RUNNER_TEMP/ffmpeg9-direct-host" "$RUNNER_TEMP/webdav-direct-report"
+          cd "$RUNNER_TEMP/ffmpeg9-direct-host"
+          "$RUNNER_TEMP/ffmpeg9-direct-src/configure" --disable-everything --disable-autodetect --disable-programs --disable-doc --disable-x86asm --disable-avdevice --disable-avfilter --disable-swscale --disable-swresample --enable-avformat --enable-avcodec --enable-network --enable-gnutls --enable-protocol=http,https,tls,tcp,dtls,udp --enable-demuxer=matroska,mov,mpegts --enable-decoder=h264,aac --enable-parser=h264,aac --enable-static --disable-shared
+          grep -x '#define CONFIG_GNUTLS 1' config.h
+          for d in MATROSKA MOV MPEGTS; do grep -x "#define CONFIG_${d}_DEMUXER 1" config_components.h; done
+          make -j"$(nproc)" libavformat/libavformat.a libavcodec/libavcodec.a libavutil/libavutil.a
+          cc -Wall -Wextra -Werror -I. -I"$RUNNER_TEMP/ffmpeg9-direct-src" "$GITHUB_WORKSPACE/tools/webdav-host-preflight/direct-media-probe.c" libavformat/libavformat.a libavcodec/libavcodec.a libavutil/libavutil.a $(pkg-config --libs gnutls) -lm -pthread -ldl -o "$RUNNER_TEMP/webdav-direct-report/direct-media-probe"
+          {
+            git -C "$GITHUB_WORKSPACE" rev-parse HEAD
+            printf 'exactCandidateProducer=349c9bc6141a0877c614b71200adb7dc2b509dd9\nFFmpeg=%s\n' "$FFMPEG_COMMIT"
+            printf 'candidateTargetManifest=7d852476a0a272fa5996272bab963210b6b48d7635f4a34c1e271db7a5b24739\n'
+            printf 'BSource=8ab4d45bbdfba1eed5d0c7d82780064814b0aa82\n'
+            printf 'hostGnuTLS=%s\n' "$(pkg-config --modversion gnutls)"
+            sha256sum "$RUNNER_TEMP/ffmpeg9-direct-src/libavformat/tls_gnutls.c" "$RUNNER_TEMP/ffmpeg9-direct-src/libavformat/http.c" "$RUNNER_TEMP/ffmpeg9-direct-src/libavformat/tls.c" "$RUNNER_TEMP/webdav-direct-report/direct-media-probe"
+            sha256sum "$GITHUB_WORKSPACE/tools/ffmpeg9/sources.lock.json" "$GITHUB_WORKSPACE/tools/ffmpeg9/tls-peer-pin-edits.json" "$GITHUB_WORKSPACE/tools/ffmpeg9/https-ignore-scope-edits.json"
+          } | tee "$RUNNER_TEMP/webdav-direct-report/source-binding.txt"
+      - name: Real HTTPS auth, Range seek, forced demux and subordinate denial
+        run: |
+          set -euo pipefail
+          python3 -B tools/webdav-host-preflight/test-direct-media.py --probe "$RUNNER_TEMP/webdav-direct-report/direct-media-probe" --tls-fixture tools/ffmpeg9/test-tls-peer-pin.py --report "$RUNNER_TEMP/webdav-direct-report/result.txt" | tee "$RUNNER_TEMP/webdav-direct-report/test-log.txt"
+          cp tools/webdav-host-preflight/direct-media-probe.c tools/webdav-host-preflight/test-direct-media.py "$RUNNER_TEMP/webdav-direct-report/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg9-webdav-scoped-https-direct-media-host-proof
+          path: ${{ runner.temp }}/webdav-direct-report
+          if-no-files-found: error
+          retention-days: 7
