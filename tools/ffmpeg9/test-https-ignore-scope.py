@@ -17,7 +17,7 @@ from contextlib import ExitStack
 spec = importlib.util.spec_from_file_location("pin_fixture", Path(__file__).with_name("test-tls-peer-pin.py"))
 pin_fixture = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pin_fixture)
-PAYLOAD = b"OK" * 65536
+PAYLOAD = b"OK" * 2097152
 
 def private_local_ip():
     # Only a local interface on this hosted runner; never contact external network.
@@ -122,7 +122,7 @@ def main():
                 assert all(x.connections == v[1] for x,v in before.items()), (label,"unexpected TCP connect")
             print("PASS",label,"requests",sum(observed.values()),flush=True)
         run("explicit private origin range seek",first,True,mode="seek")
-        assert any(r.startswith("bytes=70000-") for _,r in first.requests), first.requests
+        assert any(r.startswith("bytes=1048576-") for _,r in first.requests), first.requests
         run("explicit choice accepts other certificate only at its own scope",other,True,expected={other:1})
         run("ordinary strict rejects self-signed after scoped use",first,False,scope="-",verify="1",expected={})
         run("strict flag conflicts with exception",first,False,verify="1",expected={},no_socket=True)

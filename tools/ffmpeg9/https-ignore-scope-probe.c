@@ -40,8 +40,9 @@ int main(int argc, char **argv)
     if (ret < 0) goto done;
     if (av_dict_get(opts, "vidall_https_ignore_origin", NULL, 0)) { result = 3; goto done; }
     if (avio_read(io, payload, 2) != 2 || memcmp(payload, "OK", 2)) { result = 3; goto done; }
+    if (!strcmp(argv[8], "seek")) io->direct = 1;
     if (!strcmp(argv[8], "seek") &&
-        (avio_seek(io, 70000, SEEK_SET) != 70000 ||
+        (avio_seek(io, 1048576, SEEK_SET) != 1048576 ||
          avio_read(io, payload, 2) != 2 || memcmp(payload, "OK", 2))) { result = 3; goto done; }
     result = 0;
 done:
