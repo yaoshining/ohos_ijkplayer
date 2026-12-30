@@ -1,0 +1,98 @@
+[
+  {
+    "path": "libavformat/http.c",
+    "before": "    int max_redirects;\n",
+    "after": "    int max_redirects;\n    char *vidall_https_ignore_origin;\n",
+    "note": "private per-context scoped option"
+  },
+  {
+    "path": "libavformat/http.c",
+    "before": "    { \"max_redirects\", \"Maximum number of redirects\", OFFSET(max_redirects), AV_OPT_TYPE_INT, { .i64 = MAX_REDIRECTS }, 0, INT_MAX, D },",
+    "after": "    { \"max_redirects\", \"Maximum number of redirects\", OFFSET(max_redirects), AV_OPT_TYPE_INT, { .i64 = MAX_REDIRECTS }, 0, INT_MAX, D },\n    { \"vidall_https_ignore_origin\", \"Explicit certificate verification exception for a private HTTPS origin\", OFFSET(vidall_https_ignore_origin), AV_OPT_TYPE_STRING, { .str = NULL }, 0, 0, D },",
+    "note": "HTTP option consumed at own protocol only"
+  },
+  {
+    "path": "libavformat/http.c",
+    "before": "static int http_open_cnx_internal(URLContext *h, AVDictionary **options)\n",
+    "after": "/* A certificate exception is an explicit per-HTTP context policy.\n * A canonical private IPv4 origin is compared before any socket or request.\n * Never infer it from the URL, a header, a redirect, or TLS verification failure. */\nstatic int vidall_decimal(const char **p, unsigned max, unsigned *out)\n{\n    const char *start = *p;\n    unsigned n = 0;\n    if (!av_isdigit(**p))\n        return 0;\n    do {\n        if (n > (max - (unsigned)(**p - '0')) / 10)\n            return 0;\n        n = n * 10 + **p - '0';\n        ++*p;\n    } while (av_isdigit(**p));\n    if (*p - start > 1 && *start == '0')\n        return 0;\n    *out = n;\n    return 1;\n}\n\nstatic int vidall_lan_authority(const char *uri, unsigned ip[4],\n                               unsigned *port, const char **path)\n{\n    const char *p;\n    if (!av_strstart(uri, \"https://\", &p))\n        return 0;\n    for (unsigned i = 0; i < 4; ++i) {\n        if (!vidall_decimal(&p, 255, &ip[i]))\n            return 0;\n        if (i != 3 && *p++ != '.')\n            return 0;\n    }\n    if (!(ip[0] == 10 || (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31) ||\n          (ip[0] == 192 && ip[1] == 168)))\n        return 0;\n    *port = 443;\n    if (*p == ':') {\n        ++p;\n        if (!vidall_decimal(&p, 65535, port) || !*port)\n            return 0;\n    }\n    if (*p && *p != '/')\n        return 0;\n    *path = p;\n    return 1;\n}\n\nstatic int vidall_ignore_scope(const char *origin, const char *uri)\n{\n    unsigned oip[4], uip[4], oport, uport;\n    const char *end, *path;\n    if (!origin || !uri || strlen(uri) > 8192 ||\n        !vidall_lan_authority(origin, oip, &oport, &end) || *end ||\n        !vidall_lan_authority(uri, uip, &uport, &path) || *path != '/' ||\n        !path[1] || oport != uport || memcmp(oip, uip, sizeof(oip)) ||\n        strpbrk(path, \"?#\\\\\"))\n        return 0;\n    for (const unsigned char *p = (const unsigned char *)path; *p; ++p) {\n        if (*p <= 32 || *p >= 127)\n            return 0;\n        if (*p == '%') {\n            unsigned n = 0;\n            for (int i = 0; i < 2; ++i) {\n                unsigned c = *++p;\n                if (c >= '0' && c <= '9')\n                    c -= '0';\n                else if (c >= 'a' && c <= 'f')\n                    c -= 'a' - 10;\n                else if (c >= 'A' && c <= 'F')\n                    c -= 'A' - 10;\n                else\n                    return 0;\n                n = n * 16 + c;\n            }\n            if (n < 32 || n == 127 || n == '/' || n == '\\\\')\n                return 0;\n        }\n    }\n    return 1;\n}\n\nstatic const AVDictionaryEntry *vidall_ignore_value(const AVDictionary *opts)\n{\n    return av_dict_get(opts, \"vidall_https_ignore_origin\", NULL, AV_DICT_MATCH_CASE);\n}\n\nstatic int vidall_ignore_options(URLContext *h, const char *uri,\n                                 const AVDictionary *opts)\n{\n    const HTTPContext *s = h->priv_data;\n    const AVClass *tls_class = avio_protocol_get_class(\"tls\");\n    const AVDictionaryEntry *verify = av_dict_get(opts, \"tls_verify\", NULL, AV_DICT_MATCH_CASE);\n    static const char *const forbidden[] = {\n        \"ca_file\", \"verifyhost\", \"cert_file\", \"key_file\",\n        \"external_sock\", \"listen\", \"dtls\"\n    };\n    if (!s->vidall_https_ignore_origin)\n        return 1;\n    if (!vidall_ignore_scope(s->vidall_https_ignore_origin, uri) ||\n        s->listen || (h->flags & AVIO_FLAG_WRITE) || s->post_data || s->post_datalen ||\n        (s->method && strcmp(s->method, \"GET\")) ||\n        !s->http_proxy || *s->http_proxy || s->max_redirects != 0 ||\n        !h->protocol_whitelist || strcmp(h->protocol_whitelist, \"https,tls,tcp\") ||\n        !verify || strcmp(verify->value, \"0\") || vidall_peer_pin(opts) ||\n        !tls_class || !av_opt_find(&tls_class, \"vidall_peer_cert_sha256\", NULL, 0, AV_OPT_SEARCH_FAKE_OBJ))\n        return 0;\n    for (unsigned i = 0; i < FF_ARRAY_ELEMS(forbidden); ++i) {\n        const AVDictionaryEntry *value = av_dict_get(opts, forbidden[i], NULL, AV_DICT_MATCH_CASE);\n        if (value && *value->value)\n            return 0;\n    }\n    return 1;\n}\n\nstatic int http_open_cnx_internal(URLContext *h, AVDictionary **options)\n",
+    "note": "validated scope and strict transport option predicate"
+  },
+  {
+    "path": "libavformat/http.c",
+    "before": "    if (vidall_peer_pin(s->chained_options) &&\n        (strcmp(proto, \"https\") || strcmp(s->location, s->uri))) {",
+    "after": "    if (s->vidall_https_ignore_origin &&\n        (!s->uri || strcmp(s->location, s->uri) || !vidall_ignore_options(h, s->location, *options))) {\n        av_log(h, AV_LOG_ERROR, \"Scoped HTTPS certificate exception cannot change resource or policy\\n\");\n        return AVERROR(EINVAL);\n    }\n    if (vidall_peer_pin(s->chained_options) &&\n        (strcmp(proto, \"https\") || strcmp(s->location, s->uri))) {",
+    "note": "recheck copied options and exact URL before socket"
+  },
+  {
+    "path": "libavformat/http.c",
+    "before": "    cached = redirect_cache_get(s);\n    if (cached) {\n        if (vidall_peer_pin(s->chained_options) || redirects++ >= s->max_redirects) {",
+    "after": "    cached = redirect_cache_get(s);\n    if (cached) {\n        if (s->vidall_https_ignore_origin || vidall_peer_pin(s->chained_options) || redirects++ >= s->max_redirects) {",
+    "note": "cached redirect"
+  },
+  {
+    "path": "libavformat/http.c",
+    "before": "    if (ret < 0 && vidall_peer_pin(s->chained_options))",
+    "after": "    if (ret < 0 && (s->vidall_https_ignore_origin || vidall_peer_pin(s->chained_options)))",
+    "note": "retry option copy"
+  },
+  {
+    "path": "libavformat/http.c",
+    "before": "        ffurl_closep(&s->hd);\n        if (vidall_peer_pin(s->chained_options) || redirects++ >= s->max_redirects) {",
+    "after": "        ffurl_closep(&s->hd);\n        if (s->vidall_https_ignore_origin || vidall_peer_pin(s->chained_options) || redirects++ >= s->max_redirects) {",
+    "note": "new redirect"
+  },
+  {
+    "path": "libavformat/http.c",
+    "before": "    const AVDictionaryEntry *new_pin = opts ? vidall_peer_pin(*opts) : NULL;\n\n    if ((old_pin || new_pin) &&",
+    "after": "    const AVDictionaryEntry *new_pin = opts ? vidall_peer_pin(*opts) : NULL;\n\n    if ((opts && vidall_ignore_value(*opts)) ||\n        (s->vidall_https_ignore_origin && (!s->uri || strcmp(uri, s->uri) ||\n          (opts && av_dict_count(*opts))))) {\n        av_log(h, AV_LOG_ERROR, \"Scoped HTTPS certificate exception cannot reuse a different request\\n\");\n        return AVERROR(EINVAL);\n    }\n    if ((old_pin || new_pin) &&",
+    "note": "reuse forbids altered URI/options or late introduction"
+  },
+  {
+    "path": "libavformat/http.c",
+    "before": "    const AVDictionaryEntry *pin = options ? vidall_peer_pin(*options) : NULL;\n\n    if (pin) {",
+    "after": "    const AVDictionaryEntry *pin = options ? vidall_peer_pin(*options) : NULL;\n\n    if (s->vidall_https_ignore_origin && !vidall_ignore_options(h, uri, options ? *options : NULL)) {\n        av_log(h, AV_LOG_ERROR, \"Invalid scoped HTTPS certificate exception\\n\");\n        return AVERROR(EINVAL);\n    }\n    if (pin) {",
+    "note": "validate before any request"
+  },
+  {
+    "path": "libavformat/http.c",
+    "before": "        if (ret < 0 && pin)\n            goto bail_out;",
+    "after": "        if (ret < 0 && (pin || s->vidall_https_ignore_origin))\n            goto bail_out;",
+    "note": "initial option copy checked"
+  },
+  {
+    "path": "libavformat/tls_gnutls.c",
+    "before": "    char *vidall_peer_cert_sha256;\n",
+    "after": "    char *vidall_peer_cert_sha256;\n    char *vidall_https_ignore_origin;\n",
+    "note": "direct TLS marker is reject-only"
+  },
+  {
+    "path": "libavformat/tls_gnutls.c",
+    "before": "    if (!pin)\n        return 0;",
+    "after": "    if (c->vidall_https_ignore_origin) {\n        av_log(h, AV_LOG_ERROR, \"Scoped HTTPS certificate exception requires HTTP client\\n\");\n        return AVERROR(EINVAL);\n    }\n    if (!pin)\n        return 0;",
+    "note": "direct TLS rejects scoped option before socket"
+  },
+  {
+    "path": "libavformat/tls_gnutls.c",
+    "before": "    { NULL }\n};\n\nstatic const AVClass tls_class",
+    "after": "    { \"vidall_https_ignore_origin\", \"Reject certificate exception outside HTTPS client\", offsetof(TLSContext, vidall_https_ignore_origin), AV_OPT_TYPE_STRING, { .str = NULL }, 0, 0, TLS_OPTFL },\n    { NULL }\n};\n\nstatic const AVClass tls_class",
+    "note": "reject-only TLS option"
+  },
+  {
+    "path": "libavformat/tls.c",
+    "before": "    static const char name[] = \"vidall_peer_cert_sha256\";",
+    "after": "    static const char name[] = \"vidall_peer_cert_sha256\";\n    static const char scope[] = \"vidall_https_ignore_origin\";",
+    "note": "reject explicit scope URI query"
+  },
+  {
+    "path": "libavformat/tls.c",
+    "before": "        char decoded[3 * sizeof(name)];",
+    "after": "        char decoded[3 * sizeof(scope)];",
+    "note": "sized decode buffer"
+  },
+  {
+    "path": "libavformat/tls.c",
+    "before": "            !strcmp(decoded, name))",
+    "after": "            (!strcmp(decoded, name) || !strcmp(decoded, scope)))",
+    "note": "reject decoded scope key before socket"
+  }
+]

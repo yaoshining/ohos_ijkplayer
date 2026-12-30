@@ -78,5 +78,12 @@
     "backend": "GnuTLS",
     "fingerprint": "leaf DER SHA-256 lowercase hex",
     "verification": "strict CA and hostname plus exact leaf; client HTTPS original URL; no redirects"
+  },
+  "httpsIgnoreScope": {
+    "version": 1,
+    "option": "vidall_https_ignore_origin",
+    "editFile": "https-ignore-scope-edits.json",
+    "backend": "GnuTLS",
+    "policy": "explicit verification exception for original RFC1918 IPv4 HTTPS resource only; no proxy, redirects, reused URL/options or nested reference"
   }
 }

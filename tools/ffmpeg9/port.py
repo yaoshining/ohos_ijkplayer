@@ -166,6 +166,11 @@ def apply_port(source):
         if operation["path"] not in tls_pin["preFixGitBlobs"]:
             raise ValueError("TLS pin edit escapes exact source scope")
         replace(checked_path(source, operation["path"]), operation["before"], operation["after"])
+    scope = LOCK["httpsIgnoreScope"]
+    for operation in json.loads((HERE / scope["editFile"]).read_text()):
+        if operation["path"] not in tls_pin["preFixGitBlobs"]:
+            raise ValueError("HTTPS ignore edit escapes exact source scope")
+        replace(checked_path(source, operation["path"]), operation["before"], operation["after"])
     for library, version in LOCK["abi"].items():
         defs = (source / library / "version.h").read_text()
         major = source / library / "version_major.h"

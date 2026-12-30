@@ -36,6 +36,7 @@ jobs:
           grep -x '#define CONFIG_GNUTLS 1' config.h
           make -j"$(nproc)" libavformat/libavformat.a libavcodec/libavcodec.a libavutil/libavutil.a
           cc -Wall -Wextra -I. -I"$RUNNER_TEMP/ffmpeg9-tls-pin-src" "$GITHUB_WORKSPACE/tools/ffmpeg9/tls-peer-pin-probe.c" libavformat/libavformat.a libavcodec/libavcodec.a libavutil/libavutil.a $(pkg-config --libs gnutls) -lm -pthread -ldl -o "$RUNNER_TEMP/tls-peer-pin-report/tls-peer-pin-probe"
+          cc -Wall -Wextra -I. -I"$RUNNER_TEMP/ffmpeg9-tls-pin-src" "$GITHUB_WORKSPACE/tools/ffmpeg9/https-ignore-scope-probe.c" libavformat/libavformat.a libavcodec/libavcodec.a libavutil/libavutil.a $(pkg-config --libs gnutls) -lm -pthread -ldl -o "$RUNNER_TEMP/tls-peer-pin-report/https-ignore-scope-probe"
           {
             git -C "$GITHUB_WORKSPACE" rev-parse HEAD
             printf 'FFmpeg=%s\n' "$FFMPEG_COMMIT"
@@ -47,6 +48,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B tools/ffmpeg9/test-tls-peer-pin.py --probe "$RUNNER_TEMP/tls-peer-pin-report/tls-peer-pin-probe" | tee "$RUNNER_TEMP/tls-peer-pin-report/result.txt"
+          python3 -B tools/ffmpeg9/test-https-ignore-scope.py --probe "$RUNNER_TEMP/tls-peer-pin-report/https-ignore-scope-probe" | tee "$RUNNER_TEMP/tls-peer-pin-report/ignore-result.txt"
+          cp tools/ffmpeg9/test-https-ignore-scope.py tools/ffmpeg9/https-ignore-scope-probe.c "$RUNNER_TEMP/tls-peer-pin-report/"
           cp tools/ffmpeg9/test-tls-peer-pin.py tools/ffmpeg9/tls-peer-pin-probe.c "$RUNNER_TEMP/tls-peer-pin-report/"
       - uses: actions/upload-artifact@v4
         with:

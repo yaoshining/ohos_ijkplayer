@@ -162,6 +162,9 @@ def audit_tls_peer_pin_contract(source):
     check(json.dumps(source["tlsPeerPin"], sort_keys=True, separators=(",", ":"), allow_nan=False) ==
           json.dumps(LOCK["tlsPeerPin"], sort_keys=True, separators=(",", ":"), allow_nan=False),
           "TLS peer pin source contract differs")
+    check(json.dumps(source["httpsIgnoreScope"], sort_keys=True, separators=(",", ":"), allow_nan=False) ==
+          json.dumps(LOCK["httpsIgnoreScope"], sort_keys=True, separators=(",", ":"), allow_nan=False),
+          "Scoped HTTPS exception source contract differs")
 
 
 def audit_tls_peer_pin(root):
@@ -172,7 +175,12 @@ def audit_tls_peer_pin(root):
                    b"Pinned TLS leaf fingerprint mismatch", b"Pinned TLS requires a supported HTTPS client",
                    b"Pinned TLS request cannot change URL or protocol", b"Pinned TLS option must not originate in URI query"):
         check(marker in fmt, f"missing compiled TLS leaf pin marker {marker!r}")
-    print("verified compiled GnuTLS exact leaf pin capability markers")
+    for marker in (b"vidall_https_ignore_origin\0", b"Invalid scoped HTTPS certificate exception",
+                   b"Scoped HTTPS certificate exception cannot change resource or policy",
+                   b"Scoped HTTPS certificate exception cannot reuse a different request",
+                   b"Scoped HTTPS certificate exception requires HTTP client"):
+        check(marker in fmt, f"missing scoped HTTPS exception marker {marker!r}")
+    print("verified compiled GnuTLS exact leaf pin and scoped exception capability markers")
 
 
 def audit_elf(ndk, sdk):
@@ -200,7 +208,7 @@ def audit_elf(ndk, sdk):
                     if line.split()}
         exports = symbols("--defined-only")
         imports = symbols("--undefined-only")
-        check(not any(x.split("@")[0].startswith(("vidall_parse_peer_pin", "vidall_verify_peer_pin", "vidall_peer_pin", "reject_vidall_pin_query", "vidall_query_pin_present")) for x in exports | imports),
+        check(not any(x.split("@")[0].startswith(("vidall_parse_peer_pin", "vidall_verify_peer_pin", "vidall_peer_pin", "reject_vidall_pin_query", "vidall_query_pin_present", "vidall_ignore_", "vidall_lan_authority", "vidall_decimal")) for x in exports | imports),
               f"private TLS pin helper leaked: {name}")
         check(not any("smbc_" in x or "libsmbclient" in x for x in exports | imports),
               f"Samba symbol leakage: {name}")
@@ -334,7 +342,8 @@ def build(args):
         "schemaVersion": 1, "id": SDK_ID, "producer": "ohos_ijkplayer",
         "producerCommit": producer_commit, "targetAbi": "arm64-v8a",
         "source": {"version": LOCK["upstream"]["version"], "ffmpegCommit": LOCK["upstream"]["commit"],
-                   "legacyRecovery": LOCK["legacy"], "tlsPeerPin": LOCK["tlsPeerPin"]},
+                   "legacyRecovery": LOCK["legacy"], "tlsPeerPin": LOCK["tlsPeerPin"],
+                   "httpsIgnoreScope": LOCK["httpsIgnoreScope"]},
         "abi": LOCK["abi"], "formalArtifactAllowed": False,
         "diagnosticInjection": False, "targetRuntimeVerified": False,
         "libraries": libraries, "files": inventory(sdk),
